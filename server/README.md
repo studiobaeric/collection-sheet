@@ -99,6 +99,25 @@ cd server && docker compose up -d --build
 
 Den Index von vorn bauen (z. B. nach einem neuen Modell): `data/index.npz` löschen und `docker compose restart index`.
 
+## Trefferquote ohne Server messen
+
+Zum Ausprobieren auf dem eigenen Rechner: Fotos aus einem Ordner laufen direkt durch die Erkennung, ohne Docker, Tabelle und Handy. Die festgelegten Pakete brauchen genau Python 3.12. [uv](https://docs.astral.sh/uv/) lädt es selbst, wenn dein System ein anderes hat.
+
+```sh
+cd collection-sheet/server
+uv venv --python 3.12
+source .venv/bin/activate
+uv pip install torch==2.15.0 --default-index https://download.pytorch.org/whl/cpu
+uv pip install -r requirements.txt
+export DATA_DIR=$PWD/data
+python -m scanner.build_index                   # einmal: der Index, 1 bis 3 Stunden
+python -m scanner.measure ~/Bilder/Testfotos    # alle Fotos im Ordner
+```
+
+`build_index` speichert zwischendurch. Nach einem Abbruch macht derselbe Befehl dort weiter. `measure` verkleinert die Fotos wie die App auf 3000 Pixel, nennt je Karte den besten Treffer und schreibt `ergebnis.json`: je Karte den Ausschnitt, den gelesenen Text am unteren Rand und die zehn besten Treffer, je Foto die Dauer.
+
+In einem neuen Terminal vorher wieder `source .venv/bin/activate` und `export DATA_DIR=$PWD/data` eingeben. Der Index gehört zum Modell: Für ein anderes Modell (`export MODEL=facebook/dinov2-small`) einen eigenen Ordner als `DATA_DIR` nehmen. `data/index.npz` kannst du später auf den Server kopieren, dann rechnet er nur neue Karten nach.
+
 ## Entwickeln
 
 Die Tests laufen ohne Modell und ohne Netz (statt DINOv2 ein einfaches Bild-Embedding, die Texterkennung echt):

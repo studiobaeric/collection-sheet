@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from scanner import build_index, vision  # noqa: E402
+from scanner import build_index, measure, vision  # noqa: E402
 
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 
@@ -276,6 +276,33 @@ def test_build_index_skips_pocket_and_missing_images_and_only_adds_new(tmp_path,
     assert [m['id'] for m in idx['meta']] == ['swsh3-136'] and idx['meta'][0]['official'] == 189
     assert idx['vectors'].shape[0] == 1
     assert build_index.update(fake_embed, get, fetch, path) == 0 and len(fetched) == 1
+
+
+# ---------------------------------------------------------------------------
+# Messen ohne Server
+# ---------------------------------------------------------------------------
+
+def test_measure_scans_every_photo_in_a_folder_like_the_app(tmp_path, reader, monkeypatch, capsys):
+    cards = [card_image(i, NUMBERS[i]) for i in range(9)]
+    metas = [meta(i, NUMBERS[i]) for i in range(9)]
+    cv2.imwrite(str(tmp_path / 'b.jpg'), binder_page(cards)[0])
+    cv2.imwrite(str(tmp_path / 'a.jpg'), cards[3])
+    (tmp_path / 'liste.txt').write_text('kein Foto')
+    lines = []
+    res = measure.measure(str(tmp_path), make_index(cards, metas), fake_embed, reader, lines.append)
+    assert [p['photo'] for p in res] == ['a.jpg', 'b.jpg']
+    assert res[0]['cards'][0]['candidates'][0]['id'] == 's3-58'
+    assert [c['candidates'][0]['id'] for c in res[1]['cards']] == [m['id'] for m in metas]
+    assert len(res[1]['cards'][0]['candidates']) > 3  # mehr als die drei der App
+    assert any('liste.txt' in line and 'übersprungen' in line for line in lines)
+    assert any('b.jpg: 9 Karten' in line for line in lines)
+    # wie die App: lange Seite höchstens 3000 Pixel, kleine Fotos bleiben
+    assert measure.app_photo(np.zeros((4000, 2000, 3), np.uint8)).shape[:2] == (3000, 1500)
+    assert measure.app_photo(cards[0]).shape == cards[0].shape
+    # ohne Index und ohne Ordner: Hinweis statt Absturz
+    monkeypatch.setattr(build_index, 'INDEX', str(tmp_path / 'fehlt.npz'))
+    assert measure.main([str(tmp_path)]) == 1 and 'build_index' in capsys.readouterr().out
+    assert measure.main([str(tmp_path / 'gibt-es-nicht')]) == 2
 
 
 # ---------------------------------------------------------------------------
