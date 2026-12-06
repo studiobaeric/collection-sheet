@@ -1,8 +1,8 @@
 """Tests der Kartenerkennung mit gezeichneten Testkarten: Karten finden, Nummer lesen (echte OCR-Modelle),
-Treffer ordnen, Zugang, HTTP-Dienst, Index. DINOv2 ersetzt hier ein einfaches Bild-Embedding (verkleinerte Pixel):
-Das echte Modell läuft erst auf dem Server (Hugging Face ist aus der Testumgebung gesperrt)."""
+Treffer ordnen, Index, Kartendaten von GitHub, Messen. DINOv2 ersetzt hier ein einfaches Bild-Embedding (verkleinerte
+Pixel). Die ONNX-Ausfuhr testet ein Modell mit Zufallsgewichten, nur wenn torch da ist (Workflow kartendaten.yml)."""
 import base64
-import datetime
+import hashlib
 import json
 import os
 import sys
@@ -14,7 +14,7 @@ import pytest
 from PIL import Image, ImageDraw, ImageFont
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
-from scanner import build_index, measure, vision  # noqa: E402
+from scanner import build_index, daten, measure, vision  # noqa: E402
 
 FONT = '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf'
 
@@ -236,14 +236,20 @@ def test_photo_without_cards_gives_one_guess(reader):
     assert len(res) == 1 and len(res[0]['candidates']) == 1
 
 
-def test_dinov2_architecture_with_random_weights(reader):
-    """Aufbau wie facebook/dinov2-base, nur ohne Download: Größen, Normierung, ganzer Ablauf (läuft nur mit torch)"""
+def test_onnx_export_matches_torch_and_scans(reader, tmp_path):
+    """Aufbau wie facebook/dinov2-base mit Zufallsgewichten: ONNX gleich torch, Vektoren normiert, ganzer Ablauf"""
     torch = pytest.importorskip('torch')
     transformers = pytest.importorskip('transformers')
+    pytest.importorskip('onnxscript')
+    from scanner import export_model
     cfg = transformers.Dinov2Config(hidden_size=768, num_hidden_layers=12, num_attention_heads=12, intermediate_size=3072,
                                     patch_size=14, image_size=518)
-    dino = vision.Dino.__new__(vision.Dino)
-    dino.torch, dino.model = torch, transformers.Dinov2Model(cfg).eval()
+    torch.manual_seed(0)
+    model = transformers.Dinov2Model(cfg).eval()
+    path = str(tmp_path / 'dino.onnx')
+    export_model.export(model, path)
+    assert export_model.check(model, path) < 1e-4
+    dino = vision.Dino(path)
     cards = [card_image(i, NUMBERS[i]) for i in range(9)]
     v = vision.vectors(dino, [cv2.resize(c, (vision.WARP_W, vision.WARP_H)) for c in cards])
     assert v.shape == (9, 1536) and v.dtype == np.float32 and np.allclose(np.linalg.norm(v, axis=1), 1, atol=1e-5)
@@ -270,12 +276,113 @@ def test_build_index_skips_pocket_and_missing_images_and_only_adds_new(tmp_path,
         fetched.append(url)
         return card_image(136, '136/189', 245, 342)
     path = str(tmp_path / 'index.npz')
-    assert build_index.update(fake_embed, get, fetch, path) == 1
+    assert build_index.update(fake_embed, get, fetch, path) == (1, 0)
     assert fetched == ['u/136/low.jpg']
     idx = build_index.load(path)
     assert [m['id'] for m in idx['meta']] == ['swsh3-136'] and idx['meta'][0]['official'] == 189
     assert idx['vectors'].shape[0] == 1
-    assert build_index.update(fake_embed, get, fetch, path) == 0 and len(fetched) == 1
+    assert build_index.update(fake_embed, get, fetch, path) == (0, 0) and len(fetched) == 1
+
+
+def test_build_index_stops_at_the_deadline_and_the_next_run_goes_on(tmp_path, monkeypatch):
+    cards = [{'id': 's-%d' % i, 'localId': str(i), 'name': 'K', 'image': 'u/%d' % i} for i in range(5)]
+
+    def get(url):
+        return [{'id': 's', 'name': 'S'}] if url.endswith('/sets') else {'name': 'S', 'cards': cards}
+    path = str(tmp_path / 'index.npz')
+    fetch = lambda url: card_image(int(url.split('/')[1]), '1/5', 245, 342)  # noqa: E731
+    assert build_index.update(fake_embed, get, fetch, path, batch=2, deadline=time.time() - 1) == (0, 5)
+    assert build_index.load(path) is None
+    now = [0]
+
+    def slow(url):  # die erste Runde braucht die ganze Zeit
+        now[0] = 10 ** 12
+        return fetch(url)
+    monkeypatch.setattr(build_index.time, 'time', lambda: now[0])
+    assert build_index.update(fake_embed, get, slow, path, batch=2, deadline=1) == (2, 3)
+    monkeypatch.undo()
+    assert len(build_index.load(path)['meta']) == 2
+    assert build_index.update(fake_embed, get, fetch, path, batch=2) == (3, 0)
+    assert [m['id'] for m in build_index.load(path)['meta']] == ['s-%d' % i for i in range(5)]
+
+
+# ---------------------------------------------------------------------------
+# Kartendaten von GitHub
+# ---------------------------------------------------------------------------
+
+class FakeGitHub:
+    """Release „kartendaten“ mit Beschreibung und Dateien; zählt die Abrufe"""
+
+    def __init__(self, files, cards=9):
+        self.files = dict(files)
+        self.calls = []
+        self.offline = False
+        self.cards = cards
+
+    def manifest(self):
+        return {'files': {n: {'sha256': hashlib.sha256(b).hexdigest(), 'bytes': len(b)} for n, b in self.files.items()},
+                'cards': self.cards, 'complete': True, 'updated': '2026-12-07 03:20 UTC'}
+
+    def __call__(self, url, stream=False, timeout=None):
+        import requests
+        if self.offline:
+            raise requests.ConnectionError('kein Netz')
+        name = url.rsplit('/', 1)[1]
+        self.calls.append(name)
+        gh = self
+
+        class R:
+            def raise_for_status(self):
+                pass
+
+            def json(self):
+                return gh.manifest()
+
+            def iter_content(self, n):
+                b = gh.files[name]
+                return [b[i:i + n] for i in range(0, len(b), n)]
+        return R()
+
+
+def test_kartendaten_are_loaded_once_updated_and_checked(tmp_path):
+    gh = FakeGitHub({daten.MODEL: b'modell-1' * 1000, daten.INDEX: b'index-1'})
+    lines = []
+    info = daten.ensure(str(tmp_path), gh, lines.append)
+    assert info['cards'] == 9 and (tmp_path / daten.MODEL).read_bytes() == b'modell-1' * 1000
+    assert gh.calls == [daten.MANIFEST, daten.MODEL, daten.INDEX] and any('Lade Kartendaten' in x for x in lines)
+    gh.calls.clear()
+    daten.ensure(str(tmp_path), gh, lines.append)
+    assert gh.calls == [daten.MANIFEST]  # nichts geändert: nur die Beschreibung
+    gh.files[daten.INDEX] = b'index-2'
+    gh.calls.clear()
+    daten.ensure(str(tmp_path), gh, lines.append)
+    assert gh.calls == [daten.MANIFEST, daten.INDEX] and (tmp_path / daten.INDEX).read_bytes() == b'index-2'
+    # beschädigt angekommen: alte Dateien bleiben, weiter mit dem alten Stand
+    gh.files[daten.INDEX] = b'index-3'
+    good = gh.manifest
+    gh.manifest = lambda: dict(good(), files=dict(good()['files'], **{daten.INDEX: {'sha256': '0' * 64, 'bytes': 7}}))
+    kept = daten.ensure(str(tmp_path), gh, lines.append)
+    assert kept['files'][daten.INDEX]['sha256'] == hashlib.sha256(b'index-2').hexdigest()
+    assert (tmp_path / daten.INDEX).read_bytes() == b'index-2' and not (tmp_path / (daten.INDEX + '.part')).exists()
+    assert any('nicht aktualisiert' in x for x in lines)
+    # ohne Netz: was da ist
+    gh.offline = True
+    assert daten.ensure(str(tmp_path), gh, lines.append)['cards'] == 9
+
+
+def test_kartendaten_missing_without_network(tmp_path):
+    gh = FakeGitHub({})
+    gh.offline = True
+    with pytest.raises(daten.Missing):
+        daten.ensure(str(tmp_path / 'neu'), gh, print)
+
+
+def test_manifest_describes_the_files(tmp_path):
+    (tmp_path / daten.MODEL).write_bytes(b'm')
+    (tmp_path / daten.INDEX).write_bytes(b'ix')
+    info = daten.write_manifest(str(tmp_path), 9, False)
+    assert info['files'][daten.INDEX] == {'sha256': hashlib.sha256(b'ix').hexdigest(), 'bytes': 2}
+    assert daten.read_manifest(str(tmp_path)) == info and info['complete'] is False
 
 
 # ---------------------------------------------------------------------------
@@ -299,104 +406,26 @@ def test_measure_scans_every_photo_in_a_folder_like_the_app(tmp_path, reader, mo
     # wie die App: lange Seite höchstens 3000 Pixel, kleine Fotos bleiben
     assert measure.app_photo(np.zeros((4000, 2000, 3), np.uint8)).shape[:2] == (3000, 1500)
     assert measure.app_photo(cards[0]).shape == cards[0].shape
-    # ohne Index und ohne Ordner: Hinweis statt Absturz
-    monkeypatch.setattr(build_index, 'INDEX', str(tmp_path / 'fehlt.npz'))
-    assert measure.main([str(tmp_path)]) == 1 and 'build_index' in capsys.readouterr().out
+    # ohne Kartendaten und ohne Ordner: Hinweis statt Absturz
+    monkeypatch.setattr(daten, 'ensure', lambda folder: (_ for _ in ()).throw(daten.Missing('Keine Kartendaten: kein Netz')))
+    assert measure.main([str(tmp_path)]) == 1 and 'Keine Kartendaten' in capsys.readouterr().out
     assert measure.main([str(tmp_path / 'gibt-es-nicht')]) == 2
 
 
-# ---------------------------------------------------------------------------
-# Zugang und HTTP-Dienst
-# ---------------------------------------------------------------------------
-
-@pytest.fixture(scope='module')
-def keys():
-    from cryptography import x509
-    from cryptography.hazmat.primitives import hashes, serialization
-    from cryptography.hazmat.primitives.asymmetric import rsa
-    from cryptography.x509.oid import NameOID
-    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
-    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, 'test')])
-    now = datetime.datetime.now(datetime.timezone.utc)
-    cert = (x509.CertificateBuilder().subject_name(name).issuer_name(name).public_key(key.public_key())
-            .serial_number(1).not_valid_before(now - datetime.timedelta(days=1))
-            .not_valid_after(now + datetime.timedelta(days=1)).sign(key, hashes.SHA256()))
-    pem = key.private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
-    return {'key': pem, 'cert': cert.public_bytes(serialization.Encoding.PEM).decode()}
-
-
-@pytest.fixture
-def client(tmp_path, monkeypatch, keys):
-    from fastapi.testclient import TestClient
-    from google.oauth2 import id_token
-    from scanner import app as appmod
-    monkeypatch.setattr(id_token, '_fetch_certs', lambda req, url: {'k1': keys['cert']})
-    (tmp_path / 'konten.txt').write_text('# Freigeschaltet\neric@example.com\n\n', encoding='utf-8')
-    monkeypatch.setattr(appmod, 'ALLOWLIST', str(tmp_path / 'konten.txt'))
-    monkeypatch.setattr(build_index, 'INDEX', str(tmp_path / 'index.npz'))
-    monkeypatch.setattr(appmod, 'counts', {})
-    monkeypatch.setattr(appmod, 'index', {'mtime': None, 'data': None})
-    monkeypatch.setattr(appmod, 'engine', {'embed': fake_embed, 'number': lambda card: ('', None)})
-    return TestClient(appmod.app), appmod, tmp_path
-
-
-def token(keys, email='eric@example.com', verified=True, exp=None, iss='https://accounts.google.com'):
-    from google.auth import crypt, jwt
-    now = int(time.time())
-    payload = {'iss': iss, 'aud': 'irgendein-projekt.apps.googleusercontent.com', 'sub': '1', 'email': email,
-               'email_verified': verified, 'iat': now, 'exp': exp or now + 3600}
-    return jwt.encode(crypt.RSASigner.from_string(keys['key'], 'k1'), payload).decode()
-
-
-def photo_body():
-    page = binder_page([card_image(i, NUMBERS[i]) for i in range(9)])[0]
-    return json.dumps({'image': base64.b64encode(cv2.imencode('.jpg', page)[1]).decode()})
-
-
-def test_scan_needs_a_valid_google_token_and_a_listed_account(client, keys):
-    c, _, _ = client
-    body = photo_body()
-    assert c.post('/scan', content=body).status_code == 401
-    assert c.post('/scan', content=body, headers={'Authorization': 'Bearer kaputt'}).status_code == 401
-    old = token(keys, exp=int(time.time()) - 600)
-    assert c.post('/scan', content=body, headers={'Authorization': 'Bearer ' + old}).status_code == 401
-    foreign = token(keys, iss='https://evil.example')
-    assert c.post('/scan', content=body, headers={'Authorization': 'Bearer ' + foreign}).status_code == 401
-    r = c.post('/scan', content=body, headers={'Authorization': 'Bearer ' + token(keys, 'fremd@example.com')})
-    assert r.status_code == 403 and 'fremd@example.com' in r.json()['detail']
-    r = c.post('/scan', content=body, headers={'Authorization': 'Bearer ' + token(keys, verified=False)})
-    assert r.status_code == 403
-
-
-def test_scan_without_index_then_with_index_and_daily_limit(client, keys, monkeypatch):
-    c, appmod, tmp = client
-    auth = {'Authorization': 'Bearer ' + token(keys, 'Eric@Example.com')}  # Großschreibung egal
-    body = photo_body()
-    assert c.post('/scan', content=body, headers=auth).status_code == 503
+def test_measure_main_with_data_writes_the_result_next_to_the_photos(tmp_path, reader, monkeypatch, capsys):
     cards = [card_image(i, NUMBERS[i]) for i in range(9)]
-    build_index.save(make_index(cards, [meta(i, NUMBERS[i]) for i in range(9)]), build_index.INDEX)
-    assert c.get('/health').json() == {'ok': True, 'cards': 9}
-    r = c.post('/scan', content=body, headers=auth)
-    assert r.status_code == 200
-    got = r.json()
-    assert [x['candidates'][0]['id'] for x in got['cards']] == [meta(i, NUMBERS[i])['id'] for i in range(9)]
-    monkeypatch.setattr(appmod, 'DAILY_LIMIT', 2)  # 503 und 200 zählten schon
-    assert c.post('/scan', content=body, headers=auth).status_code == 429
-
-
-def test_scan_rejects_broken_or_huge_photos(client, keys, monkeypatch):
-    c, appmod, _ = client
-    auth = {'Authorization': 'Bearer ' + token(keys)}
-    assert c.post('/scan', content='{"image": "bm9wZQ=="}', headers=auth).status_code == 400
-    assert c.post('/scan', content='kein json', headers=auth).status_code == 400
-    monkeypatch.setattr(appmod, 'MAX_BYTES', 10)
-    assert c.post('/scan', content=photo_body(), headers=auth).status_code == 413
-
-
-def test_allowlist_is_read_on_every_request(client, keys):
-    c, _, tmp = client
-    auth = {'Authorization': 'Bearer ' + token(keys, 'neu@example.com')}
-    assert c.post('/scan', content=photo_body(), headers=auth).status_code == 403
-    with open(tmp / 'konten.txt', 'a', encoding='utf-8') as f:
-        f.write('neu@example.com\n')
-    assert c.post('/scan', content=photo_body(), headers=auth).status_code == 503  # freigeschaltet, nur noch kein Index
+    metas = [meta(i, NUMBERS[i]) for i in range(9)]
+    photos = tmp_path / 'Fotos mit Ümlaut'
+    photos.mkdir()
+    cv2.imencode('.jpg', binder_page(cards)[0])[1].tofile(str(photos / 'seite.jpg'))
+    build_index.save(make_index(cards, metas), str(tmp_path / 'index.npz'))
+    monkeypatch.setattr(build_index, 'DATA', str(tmp_path))
+    monkeypatch.setattr(build_index, 'INDEX', str(tmp_path / 'index.npz'))
+    monkeypatch.setattr(daten, 'ensure', lambda folder: {'cards': 9, 'complete': False, 'updated': 'heute'})
+    monkeypatch.setattr(vision, 'Dino', lambda path: fake_embed)
+    assert measure.main([str(photos)]) == 0
+    out = capsys.readouterr().out
+    assert 'noch nicht fertig gebaut' in out and '1 Fotos, 9 Karten' in out
+    res = json.loads((photos / 'ergebnis.json').read_text(encoding='utf-8'))
+    assert res['index'] == 9 and res['data'] == 'heute'
+    assert [c['candidates'][0]['id'] for c in res['photos'][0]['cards']] == [m['id'] for m in metas]

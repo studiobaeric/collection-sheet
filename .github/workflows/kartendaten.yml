@@ -1,0 +1,114 @@
+# Kartendaten und Kartenscanner (#19, #69).
+# Job „daten“: Bildmodell (DINOv2 als ONNX, nur beim ersten Mal gewandelt) und Vergleichsdatenbank aller englischen
+# tcgdex-Karten in den Release „kartendaten“ (Vorabversion, nie „Latest“). Jeder Lauf ergänzt nur neue Karten und hört
+# nach 290 Minuten auf; der nächste macht dort weiter. Der Kartenscanner lädt die Dateien von dort.
+# Job „exe“: baut den Kartenscanner für Windows, prüft ihn mit einer echten Karte und legt ihn als Artefakt ab.
+# Läuft bei Änderungen an server/ auf einem Versions-Branch, von Hand und einmal pro Woche (das erst, wenn diese Datei
+# auf main liegt).
+name: Kartendaten
+
+on:
+  push:
+    branches: ['version/**']
+    paths: ['server/**', '.github/workflows/kartendaten.yml']
+  schedule:
+    - cron: '17 3 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: kartendaten
+  cancel-in-progress: false
+
+jobs:
+  daten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: server
+    env:
+      DATA_DIR: ${{ github.workspace }}/server/data
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Abhängigkeiten
+        run: pip install -r requirements.txt
+      - name: Bisherige Kartendaten holen
+        run: |
+          mkdir -p data
+          if gh release view kartendaten > /dev/null 2>&1; then
+            gh release download kartendaten --dir data --clobber
+          fi
+          ls -l data
+      - name: Bildmodell nach ONNX wandeln (nur ohne Modell im Release)
+        run: |
+          if [ ! -f data/dinov2-base.onnx ]; then
+            pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+            pip install -r requirements-export.txt
+            python -m scanner.export_model data/dinov2-base.onnx
+            rm -f data/index.npz   # ein neues Modell braucht eine neue Datenbank
+            echo "NEUES_MODELL=1" >> "$GITHUB_ENV"
+          fi
+      - name: Vergleichsdatenbank ergänzen
+        run: python -m scanner.build_index --minuten 290
+      - name: In den Release „kartendaten“
+        run: |
+          if ! gh release view kartendaten > /dev/null 2>&1; then
+            gh release create kartendaten --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Kartendaten für den Kartenscanner" \
+              --notes "Bildmodell und Vergleichsdatenbank für den Kartenscanner (#69). GitHub erneuert sie jede Woche (Workflow kartendaten.yml). Bitte nicht von Hand ändern."
+          fi
+          if [ -n "$NEUES_MODELL" ]; then gh release upload kartendaten data/dinov2-base.onnx --clobber; fi
+          gh release upload kartendaten data/index.npz --clobber
+          gh release upload kartendaten data/kartendaten.json --clobber   # zuletzt: beschreibt die Dateien davor
+          cat data/kartendaten.json
+
+  exe:
+    needs: daten
+    if: github.event_name != 'schedule'
+    runs-on: windows-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Abhängigkeiten
+        run: pip install -r requirements.txt pyinstaller==6.22.3
+      - name: Kartenscanner.exe bauen
+        run: pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime kartenscanner.py
+      - name: Mit einer echten Karte prüfen (Ordner mit Umlaut)
+        env:
+          DATA_DIR: ${{ runner.temp }}/kartendaten
+        run: |
+          fotos="$RUNNER_TEMP/Fotos Größe"
+          mkdir -p "$fotos"
+          curl -sSfL -o "$fotos/furret.jpg" https://assets.tcgdex.net/en/swsh/swsh3/136/high.jpg
+          ./dist/Kartenscanner.exe "$fotos" "$RUNNER_TEMP/ergebnis.json"
+          python - "$RUNNER_TEMP/ergebnis.json" "$DATA_DIR/kartendaten.json" <<'EOF'
+          import json, sys
+          res = json.load(open(sys.argv[1], encoding='utf-8'))
+          info = json.load(open(sys.argv[2], encoding='utf-8'))
+          best = res['photos'][0]['cards'][0]['candidates'][0]
+          print('Bester Treffer:', best['id'], best['name'], best['score'])
+          if info['complete']:  # halb gebaute Datenbank: Furret ist vielleicht noch nicht drin
+              assert best['id'] == 'swsh3-136', best
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Kartenscanner-windows
+          path: server/dist/Kartenscanner.exe
+          retention-days: 30

@@ -214,20 +214,18 @@ class NumberReader:
 # ---------------------------------------------------------------------------
 
 class Dino:
-    """DINOv2 (Apache 2.0): Bilder (RGB, gleiche Größe) -> normierte Vektoren. Lädt das Modell einmal von Hugging Face."""
+    """DINOv2 (Meta, Apache 2.0) als ONNX-Datei (scanner.export_model): Bilder (RGB, gleiche Größe) -> normierte Vektoren.
+    Läuft mit ONNX Runtime auf dem Prozessor, ohne torch: Das hält die Windows-exe klein."""
     MEAN = np.array([0.485, 0.456, 0.406], np.float32)
     STD = np.array([0.229, 0.224, 0.225], np.float32)
 
-    def __init__(self, name='facebook/dinov2-base'):
-        import torch
-        from transformers import AutoModel
-        self.torch = torch
-        self.model = AutoModel.from_pretrained(name).eval()
+    def __init__(self, path):
+        import onnxruntime as ort
+        self.session = ort.InferenceSession(path, providers=['CPUExecutionProvider'])
 
     def __call__(self, imgs):
         x = ((np.stack(imgs).astype(np.float32) / 255 - self.MEAN) / self.STD).transpose(0, 3, 1, 2)
-        with self.torch.inference_mode():
-            v = self.model(pixel_values=self.torch.from_numpy(np.ascontiguousarray(x))).pooler_output.numpy()
+        v = self.session.run(None, {'pixel_values': np.ascontiguousarray(x)})[0]
         return v / np.linalg.norm(v, axis=1, keepdims=True)
 
 
