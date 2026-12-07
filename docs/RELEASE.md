@@ -30,7 +30,7 @@ Die Tabellen lesen `releases/channel.json` vom Branch `main` über `raw.githubus
    git push origin v1.1.0
    ```
 
-   Den GitHub-Release legt dann der Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) an, mit den Punkten aus `CHANGELOG.md` und einem Hinweis, wie man aktualisiert. Er heißt wie der Tag, einen eigenen Namen kannst du danach auf GitHub setzen. Legst du den Release lieber selbst auf GitHub an (mit neuem Tag oder zu einem vorhandenen), setzt der Workflow beim Veröffentlichen die Notizen aus `CHANGELOG.md` ein, der Name bleibt. Die Notizen zum Ansehen: `node tools/release.js --print-notes v1.1.0`.
+   Den GitHub-Release legt dann der Workflow [`.github/workflows/release.yml`](../.github/workflows/release.yml) an, mit den Punkten aus `CHANGELOG.md` und einem Hinweis, wie man aktualisiert. Er heißt wie der Tag, einen eigenen Namen kannst du danach auf GitHub setzen. Legst du den Release lieber selbst auf GitHub an (mit neuem Tag oder zu einem vorhandenen), setzt der Workflow beim Veröffentlichen die Notizen aus `CHANGELOG.md` ein, der Name bleibt. Die Notizen zum Ansehen: `node tools/release.js --print-notes v1.1.0`. Ein paar Minuten nach dem Tag hängt der Workflow Kartendaten die `Kartenscanner.exe` an den Release; fehlt sie, **Actions > Kartendaten > Run workflow** mit dem Tag im Feld „release“.
 8. In einer Testtabelle **Pokémon > Updates > Nach Updates suchen** öffnen: Das fragt sofort bei GitHub nach. **Neue Version holen** ausprobieren und die Übernahme einmal durchspielen. Von selbst merkt eine Tabelle eine neue Version spätestens nach 6 Stunden oder beim nächtlichen Preislauf.
 
 ## Regeln

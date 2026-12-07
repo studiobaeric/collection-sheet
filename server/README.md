@@ -14,7 +14,7 @@ Holo und Reverse Holo erkennt er nicht, die Variante stellst du am PC ein. Gerec
 
 ## Einrichten (einmal)
 
-1. Auf GitHub unter **Actions > Kartendaten** den neuesten grünen Lauf öffnen und unten das Artefakt **Kartenscanner-windows** herunterladen. Die ZIP-Datei entpacken, darin steckt `Kartenscanner.exe`. Lege sie an einen festen Platz, z. B. auf den Desktop.
+1. Auf GitHub unter **Releases** bei der neuesten Version (z. B. 1.3.0) unter **Assets** die `Kartenscanner.exe` herunterladen und an einen festen Platz legen, z. B. auf den Desktop. Testversionen von einem Versions-Branch liegen unter **Actions > Kartendaten** als Artefakt **Kartenscanner-windows** (ZIP).
 2. Die exe per Doppelklick starten. Windows warnt vor einem unbekannten Herausgeber, weil die exe nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
 3. Fragt die Windows-Firewall, ob der Kartenscanner ins Netzwerk darf: **Private Netzwerke** anhaken und **Zugriff zulassen**. Sonst erreicht ihn das Handy nicht.
 4. Beim ersten Start lädt er die Kartendaten von GitHub, etwa 410 MB. Danach lädt er nur noch, was sich geändert hat. Im Browser öffnet sich die Seite des Kartenscanners (`http://127.0.0.1:8770`). Das schwarze Fenster bleibt offen, solange du scannst. Schließen beendet den Kartenscanner.
