@@ -1,0 +1,903 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Kartenscanner</title>
+<!-- PC-Seite des Kartenscanners (#70): erkannte Seiten prüfen und ins Sheet übernehmen -->
+<style>
+:root { --bg: #f4f5f7; --box: #fff; --line: #dfe2e6; --fg: #1d2125; --mut: #667079; --acc: #ffcb05; --acc2: #2a6fdb;
+  --err: #c62828; --ok: #2e7d32; --warn: #e67e00; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+button { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; background: var(--box); color: var(--fg); cursor: pointer; }
+button:hover { border-color: #b9bec5; }
+button.main { background: var(--acc); border-color: #e0b200; font-weight: 600; }
+button.small { padding: 3px 8px; font-size: 12px; }
+button.blue { background: var(--acc2); border-color: var(--acc2); color: #fff; }
+button:disabled { opacity: .45; cursor: default; }
+input[type=text], select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
+.hint { color: var(--mut); }
+.err { color: var(--err); }
+.ok { color: var(--ok); }
+.warnbox { background: #fff4d6; border: 1px solid #f3d27a; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+.errbox { background: #fdecea; border: 1px solid #f5b5b0; border-radius: 8px; padding: 8px 12px; margin: 8px 0; color: var(--err); }
+
+header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: #1d2125; color: #fff; }
+header h1 { font-size: 17px; margin: 0; }
+header .sp { flex: 1; }
+header .pill { padding: 3px 10px; border-radius: 12px; background: rgba(255,255,255,.12); white-space: nowrap; }
+header .pill.bad { background: var(--err); }
+header button { background: rgba(255,255,255,.12); color: #fff; border-color: transparent; }
+#layout { display: flex; height: calc(100% - 50px); }
+#side { width: 180px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: var(--box); padding: 12px; }
+#main { flex: 1; overflow: auto; padding: 14px 18px 40px; }
+.run { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0 0 12px; }
+.run h3 { margin: 0 0 2px; font-size: 14px; }
+.run .sub { color: var(--mut); font-size: 12px; margin-bottom: 6px; }
+.pages { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
+.pages div { display: flex; align-items: center; padding: 3px 8px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; background: #eceef1; }
+.pages div:hover { filter: brightness(.95); }
+.pages div.sel { border-color: var(--acc2); }
+.pages .n { margin-left: auto; font-weight: 600; }
+.pages .todo { background: #ffe3b3; }
+.pages .done { background: #cdebd3; }
+.pages .bad { background: #f9d0cc; color: var(--err); }
+.pages .busy { color: var(--mut); }
+.run .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+
+#connect, #phone { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 14px; }
+#connect h2, #phone h2, .panel h2 { font-size: 16px; margin: 0 0 8px; }
+#phone .qr { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+#phone .qr img { width: 190px; height: 190px; border: 1px solid var(--line); border-radius: 8px; background: #fff; }
+#phone ol { margin: 0; padding-left: 20px; }
+#phone code { word-break: break-all; }
+
+.pagehead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+.pagehead h2 { margin: 0; font-size: 18px; }
+.pagehead .sp { flex: 1; }
+.review { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+#cardPanel { flex: 1 1 300px; min-width: 280px; max-height: calc(100vh - 140px); overflow-y: auto; }
+.photocol { flex: none; }
+.photo { position: relative; }
+.photo img { width: 100%; display: block; border-radius: 8px; background: #000; }
+.photo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.photo polygon { fill: rgba(255, 203, 5, .08); stroke: var(--acc); stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: pointer; }
+.photo polygon.unsure { stroke: var(--warn); }
+.photo polygon.weg { stroke: #999; stroke-dasharray: 4 3; fill: rgba(0,0,0,.25); }
+.photo polygon.sel { stroke: var(--acc2); stroke-width: 4px; fill: rgba(42, 111, 219, .15); }
+.photo polygon.busy { stroke-dasharray: 6 4; }
+.photo.edit svg { cursor: crosshair; touch-action: none; }
+.photo.edit polygon { cursor: move; }
+.photo .hd { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--acc2);
+  cursor: crosshair; touch-action: none; }
+.phototools { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.phototools button { white-space: nowrap; }
+.photo text { font: bold 0.035px system-ui; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 0.006px; pointer-events: none; }
+.grid { flex: none; display: grid; gap: 10px; }
+.cell { position: relative; border-radius: 10px; background: #e9ebee; min-height: 120px; border: 3px solid transparent; cursor: pointer; overflow: hidden; }
+.cell.empty { cursor: default; background: repeating-linear-gradient(45deg, #eceef1, #eceef1 8px, #e4e7ea 8px, #e4e7ea 16px); }
+.cell.sel { border-color: var(--acc2); }
+.cell.unsure { box-shadow: 0 0 0 3px var(--warn) inset; }
+.cell.weg img.card { opacity: .25; filter: grayscale(1); }
+.cell img.card { width: 100%; aspect-ratio: 245 / 342; object-fit: cover; display: block; }
+.cell .no { position: absolute; left: 4px; top: 4px; background: rgba(0,0,0,.7); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 700; }
+.cell .tag { position: absolute; right: 4px; top: 4px; border-radius: 9px; padding: 0 7px; font-size: 11px; font-weight: 600; background: #fff; }
+.tag.zuordnen { background: #d8f0dc; color: #1b5e20; }
+.tag.neu { background: #fff3c4; color: #6d5300; }
+.tag.vorhanden { background: #dde8fb; color: #1a4a9c; }
+.tag.weg { background: #eee; color: #555; }
+.cell .cap { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.93); padding: 3px 6px; font-size: 12px; line-height: 1.3; }
+.cell .cap b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cell .hov { position: absolute; left: 4px; right: 4px; top: 26px; display: none; grid-template-columns: 1fr 1fr; gap: 3px; }
+.cell:hover .hov { display: grid; }
+.cell .hov button { padding: 2px 4px; font-size: 11px; background: rgba(255,255,255,.95); white-space: nowrap; overflow: hidden; }
+.cell.over { outline: 3px dashed var(--acc2); outline-offset: -3px; }
+
+.panel { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 16px; }
+.panel.card { margin-top: 0; }
+.panel.card h3 { margin: 0 0 8px; font-size: 16px; }
+.compare { display: flex; gap: 12px; margin-bottom: 6px; }
+.compare img { width: 120px; border-radius: 8px; background: #eee; }
+.fields { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+.fields label { display: flex; flex-direction: column; gap: 2px; color: var(--mut); font-size: 12px; }
+.tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
+.tile { width: 112px; border: 2px solid transparent; border-radius: 8px; cursor: pointer; background: #f3f4f6; overflow: hidden; }
+.tile:hover { border-color: #b9bec5; }
+.tile.sel { border-color: var(--acc2); }
+.tile img.card { width: 100%; aspect-ratio: 245 / 342; object-fit: cover; display: block; }
+.tile div { font-size: 11px; padding: 3px 5px; line-height: 1.3; }
+.sym { height: 1.25em; width: auto; max-width: 3.2em; object-fit: contain; vertical-align: -0.3em; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
+table.list { border-collapse: collapse; width: 100%; margin: 6px 0 12px; }
+table.list td, table.list th { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: middle; }
+table.list th { color: var(--mut); font-weight: 600; font-size: 12px; }
+#toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; padding: 10px 14px; border-radius: 10px; background: #1d2125; color: #fff; display: none; z-index: 9; }
+#toast.err { background: var(--err); }
+kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 12px; background: #fff; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Kartenscanner</h1>
+  <span class="pill" id="hData"></span>
+  <span class="pill" id="hSheet"></span>
+  <span class="sp"></span>
+  <button onclick="togglePhone()">Handy verbinden</button>
+</header>
+<div id="layout">
+  <aside id="side"><div id="runs"></div></aside>
+  <main id="main">
+    <div id="down" class="errbox" style="display:none">Der Kartenscanner antwortet nicht. Läuft das Fenster „Kartenscanner“ noch? Sonst die exe neu starten.</div>
+    <div id="connect" style="display:none"></div>
+    <div id="phone" style="display:none"></div>
+    <div id="view"></div>
+  </main>
+</div>
+<div id="toast"></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const GRID = { 4: [2, 2], 9: [3, 3], 12: [3, 4] };          // Fächer -> Spalten, Reihen (wie FAECHER in app.py)
+const VARIANTS = [['base', 'Standard'], ['reverse', 'Reverse Holo'], ['firstEdition', '1. Edition']];
+const CONDS = [['', 'ohne Angabe'], ['MT', 'Mint'], ['NM', 'Near Mint'], ['EX', 'Excellent'], ['GD', 'Good'], ['LP', 'Light Played'], ['PL', 'Played'], ['PO', 'Poor']];
+const LANGS = [['DE', 'Deutsch'], ['EN', 'Englisch'], ['FR', 'Französisch'], ['IT', 'Italienisch'], ['ES', 'Spanisch'], ['PT', 'Portugiesisch'],
+  ['NL', 'Niederländisch'], ['PL', 'Polnisch'], ['JP', 'Japanisch'], ['KO', 'Koreanisch'], ['ZH', 'Chinesisch']];
+const STATUS = { erkennt: ['wird erkannt', 'busy'], bereit: ['noch nicht geprüft', 'todo'], geprueft: ['geprüft', 'done'], senden: ['geprüft, geht ins Sheet', 'done'],
+  uebernommen: ['geprüft, im Sheet', 'done'], fehler: ['Fehler', 'bad'] };
+const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 342">' +
+  '<rect width="245" height="342" rx="12" fill="#dfe2e6"/><text x="122" y="178" font-size="24" text-anchor="middle" fill="#80868b" font-family="Arial">kein Bild</text></svg>');
+
+const S = { z: null, sel: null, page: null, card: 0, view: null, closing: null, showPhone: false, search: null, busy: false,
+  drag: null, saving: false };
+
+// ---------------------------------------------------------------- Verbindung zum Kartenscanner
+
+async function api(name, data) {
+  let r;
+  try {
+    r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-Kartenscanner': '1', 'Content-Type': 'application/json' }, body: JSON.stringify(data || {}) });
+  } catch (e) {
+    $('down').style.display = '';
+    throw new Error('Der Kartenscanner antwortet nicht.');
+  }
+  $('down').style.display = 'none';
+  let res;
+  try { res = await r.json(); } catch (e) { throw new Error('Unerwartete Antwort (HTTP ' + r.status + ').'); }
+  if (!res.ok) throw new Error(res.fehler || 'Fehler');
+  return res;
+}
+
+function toast(text, isErr) {
+  const t = $('toast');
+  t.textContent = text;
+  t.className = isErr ? 'err' : '';
+  t.style.display = 'block';
+  clearTimeout(S.toastTimer);
+  S.toastTimer = setTimeout(() => { t.style.display = 'none'; }, isErr ? 7000 : 3500);
+}
+
+async function act(fn) {
+  try { return await fn(); } catch (e) { toast(e.message, true); return null; }
+}
+
+// ---------------------------------------------------------------- Bilder
+
+/** Kartenbild von tcgdex: deutsch, sonst englisch, sonst Platzhalter (Asiatische Drucke zeigen die englische Karte) */
+function cardImg(c, lang, q) {
+  if (!c || !c.image) return '<img class="card" src="' + PLACEHOLDER + '" alt="">';
+  const en = c.image + '/' + (q || 'low') + '.webp';
+  const de = c.image.replace('/en/', '/de/') + '/' + (q || 'low') + '.webp';
+  const first = lang === 'DE' && de !== en ? de : en;
+  return '<img class="card" loading="lazy" src="' + esc(first) + '" data-next="' + esc(first === en ? '' : en) + '" onerror="imgFail(this)" alt="">';
+}
+
+function imgFail(img) {
+  const next = img.getAttribute('data-next');
+  img.setAttribute('data-next', '');
+  img.src = next || PLACEHOLDER;
+}
+
+function numText(c) { return c ? c.localId + (c.official ? '/' + c.official : '') : ''; }
+
+const NO_SYM = new Set();  // Sets ohne Symbol: nicht bei jedem Neuzeichnen wieder anfragen
+
+/** Set-Symbol statt Set-Name (der Name steht im Tooltip). Es liegt bei tcgdex neben den Kartenbildern
+ *  (…/en/<Serie>/<Set>/symbol), wie im Sheet erst .png, dann .webp (#57); gibt es keins, steht der Name da. */
+function setSym(c) {
+  const base = c.image ? c.image.replace(/\/[^/]*$/, '/symbol') : (c.setSymbol || '').replace('/univ/', '/en/');
+  if (!base || NO_SYM.has(base)) return esc(c.setName);
+  return '<img class="sym" src="' + esc(base) + '.png" data-next="' + esc(base) + '.webp" alt="' + esc(c.setName) + '" title="' +
+    esc(c.setName) + '" onerror="symFail(this)">';
+}
+
+function symFail(img) {
+  const next = img.getAttribute('data-next');
+  if (next) { img.setAttribute('data-next', ''); img.src = next; return; }
+  NO_SYM.add(img.src.replace(/\.webp$/, ''));
+  img.replaceWith(img.alt);
+}
+
+// ---------------------------------------------------------------- Zustand
+
+async function poll() {
+  if (S.busy) return;
+  S.busy = true;
+  try {
+    S.z = await api('zustand');
+    renderHeader();
+    renderRuns();
+    if (!S.view) autoSelect();
+    const p = S.sel && findPage(S.sel), shown = S.page;
+    if (S.view === 'seite' && p && shown && !S.drag && !S.saving && S.dragCard == null &&
+        (shown.status !== p.status || (shown.aenderung || 0) !== p.aenderung || shown.karten.length !== p.karten)) await openPage(S.sel, true);
+    if (S.view === 'seite' && !p) { S.view = null; S.sel = null; S.page = null; autoSelect(); }
+  } catch (e) { /* steht im Kasten oben */ } finally {
+    S.busy = false;
+  }
+}
+
+function findPage(id) {
+  for (const l of S.z.laeufe) for (const p of l.seitenListe) if (p.id === id) return Object.assign({ lauf: l }, p);
+  return null;
+}
+
+/** Ohne Auswahl: die erste Seite, die geprüft werden muss */
+function autoSelect() {
+  for (const l of S.z.laeufe) {
+    const p = l.seitenListe.find((x) => x.status === 'bereit' || (x.status === 'fehler'));
+    if (p) { openPage(p.id); return; }
+  }
+  if (!S.view) renderEmpty();
+}
+
+function renderHeader() {
+  const z = S.z;
+  $('hData').textContent = z.bereit ? 'Erkennung bereit' + (z.status ? ' · ' + z.status : '') : z.status;
+  $('hData').className = 'pill' + (z.bereit ? '' : ' bad');
+  $('hSheet').textContent = z.verbunden ? (z.tabelleFehler ? 'Sheet: Fehler' : 'Sheet: ' + (z.tabelle || 'verbunden')) : 'Sheet: nicht verbunden';
+  $('hSheet').className = 'pill' + (!z.verbunden || z.tabelleFehler ? ' bad' : '');
+  $('hSheet').title = z.tabelleFehler || '';
+  renderConnect();
+  if (S.showPhone || !z.laeufe.length) renderPhone(); else $('phone').style.display = 'none';
+}
+
+function renderConnect() {
+  const z = S.z;
+  const box = $('connect');
+  const key = JSON.stringify([z.verbunden, z.tabelleFehler, !!S.showConnect]);
+  if (box.dataset.key === key) return; // nur bei Änderung neu zeichnen, sonst wäre Eingetipptes weg
+  box.dataset.key = key;
+  if (z.verbunden && !z.tabelleFehler && !S.showConnect) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  box.innerHTML = '<h2>' + (z.verbunden ? 'Verbindung zum Sheet' : 'Mit deinem Sheet verbinden') + '</h2>' +
+    (z.tabelleFehler ? '<div class="errbox">' + esc(z.tabelleFehler) + '</div>' : '') +
+    '<p>Im Sheet <b>Pokémon &gt; Kartenscanner verbinden</b> öffnen, den Verbindungscode kopieren und hier einfügen. Ohne Verbindung kannst du scannen und prüfen, aber nichts übernehmen.</p>' +
+    '<div class="row"><input type="text" id="code" style="flex:1;min-width:280px" placeholder="https://script.google.com/macros/s/…/exec#k=…" autocomplete="off">' +
+    '<button class="main" onclick="connect()">Verbinden</button>' + (z.verbunden ? '<button onclick="reloadSheet()">Neu laden</button><button onclick="S.showConnect=false;renderConnect()">Schließen</button>' : '') + '</div>';
+}
+
+async function connect() {
+  const code = $('code').value.trim();
+  const res = await act(() => api('verbinden', { code: code }));
+  if (res) { S.showConnect = false; toast('Verbunden mit „' + (res.tabelle || 'Sheet') + '“.'); poll(); }
+}
+
+async function reloadSheet() {
+  const res = await act(() => api('neuLaden'));
+  if (res) { toast(res.fehler ? res.fehler : 'Sammlung neu geladen.', !!res.fehler); poll(); if (S.page) openPage(S.page.id, true); }
+}
+
+function togglePhone() { S.showPhone = !S.showPhone; renderHeader(); }
+
+function renderPhone() {
+  const z = S.z;
+  const box = $('phone');
+  if (box.style.display !== 'none' && box.dataset.url === z.handy) return;
+  box.dataset.url = z.handy;
+  box.style.display = '';
+  const others = (z.handyAlle || []).slice(1);
+  box.innerHTML = '<h2>Handy verbinden</h2><div class="qr"><img src="/qr.svg" alt="QR-Code für das Handy"><div style="flex:1;min-width:260px"><ol>' +
+    '<li>Handy ins selbe WLAN wie diesen PC.</li>' +
+    '<li>QR-Code mit der Handy-Kamera scannen und die Seite öffnen.</li>' +
+    '<li>Beim ersten Mal warnt das Handy, die Verbindung sei nicht sicher: Der PC hat ein eigenes Zertifikat. <b>Erweitert &gt; Weiter zu …</b> (iPhone: <b>Details einblenden &gt; diese Website besuchen</b>). Auf der Handy-Seite unter „Warnung abschalten“ kannst du das Zertifikat installieren, dann kommt die Warnung nicht mehr.</li>' +
+    '<li>Die Kamera erlauben.</li></ol>' +
+    '<p class="hint">Adresse: <code>' + esc(z.handy) + '</code>' + (others.length ? '<br>Klappt sie nicht, eine davon: ' + others.map((u) => '<code>' + esc(u) + '</code>').join(', ') : '') +
+    '</p><p class="hint">Lädt die Seite am Handy gar nicht: In der Windows-Firewall dem Kartenscanner den Zugriff in <b>privaten Netzwerken</b> erlauben (die Frage kommt beim ersten Start), und das WLAN in Windows als privates Netzwerk einstellen.</p>' +
+    (z.laeufe.length ? '<button onclick="togglePhone()">Ausblenden</button>' : '') + '</div></div>';
+}
+
+function runName(l) {
+  if (l.art === 'lose') return 'Karten ohne Ordner';
+  if (l.art === 'neu') return 'Neuer Ordner „' + l.ordner + '“';
+  return 'Ordner „' + l.ordner + '“ aktualisieren';
+}
+
+function renderRuns() {
+  const z = S.z;
+  if (!z.laeufe.length) { $('runs').innerHTML = '<p class="hint">Noch nichts gescannt. Verbinde das Handy (QR-Code rechts) und starte dort einen Scan.</p>'; return; }
+  $('runs').innerHTML = z.laeufe.map((l) => {
+    const pages = l.seitenListe.map((p) => {
+      const s = STATUS[p.status] || [p.status, ''];
+      return '<div class="' + s[1] + (p.id === S.sel && S.view === 'seite' ? ' sel' : '') + '" title="' + s[0] + '" onclick="openPage(\'' + p.id + '\')">Seite ' +
+        p.nr + '<span class="n">' + (p.status === 'erkennt' ? '…' : p.karten) + '</span></div>';
+    }).join('');
+    const todo = l.seitenListe.filter((p) => ['erkennt', 'bereit', 'senden', 'fehler'].indexOf(p.status) >= 0).length;
+    let acts = '';
+    if (l.art === 'aktualisieren') {
+      acts = l.status === 'senden' ? '<span class="hint">Geht ins Sheet …</span>' :
+        '<button class="' + (todo ? '' : 'main') + '" onclick="openClosing(\'' + l.id + '\')">Abschluss …</button>';
+    } else {
+      acts = '<button ' + (todo ? 'disabled title="Erst alle Seiten übernehmen oder verwerfen"' : 'class="main"') + ' onclick="closeSimple(\'' + l.id + '\')">Scan beenden</button>';
+    }
+    return '<div class="run"><h3>' + esc(runName(l)) + '</h3><div class="sub">' + (l.fertig ? 'Handy ist fertig' : 'Handy fotografiert noch') +
+      (l.zuordnen && l.art !== 'lose' ? ' · ordnet vorhandene Karten zu' : '') + (l.modus ? ' · ' + (l.modus === 'ganz' ? 'ganzer Ordner' : 'einzelne Seiten') : '') + '</div>' +
+      (l.fehler ? '<div class="errbox">' + esc(l.fehler) + '</div>' : '') +
+      '<div class="pages">' + (pages || '<span class="hint">Noch keine Seite.</span>') + '</div><div class="acts">' + acts + '</div></div>';
+  }).join('');
+}
+
+function renderEmpty() {
+  S.view = null;
+  const z = S.z;
+  const waiting = z.laeufe.some((l) => l.seitenListe.some((p) => p.status === 'erkennt'));
+  $('view').innerHTML = z.laeufe.length ? '<p class="hint">' + (waiting ? 'Der Scanner erkennt gerade die Karten …' : 'Nichts zu prüfen. Fotografiere weiter am Handy oder wähle links eine Seite.') + '</p>' : '';
+}
+
+async function closeSimple(id) {
+  if (await act(() => api('beenden', { lauf: id }))) { toast('Scan beendet.'); S.view = null; poll(); }
+}
+
+// ---------------------------------------------------------------- eine Seite prüfen
+
+async function openPage(id, keepCard) {
+  const page = await act(() => api('seite', { seite: id }));
+  if (!page) return;
+  if (!keepCard || !S.page || S.page.id !== id) S.card = firstUnsure(page);
+  S.sel = id;
+  S.page = page;
+  S.view = 'seite';
+  S.search = keepCard && S.search && S.search.seite === id ? S.search : null;
+  renderPage();
+  if (S.z) renderRuns();
+}
+
+function firstUnsure(page) {
+  const i = page.karten.findIndex((k) => k.unsicher && !k.weg);
+  return i >= 0 ? i : 0;
+}
+
+function editable() { return S.page && ['bereit', 'geprueft', 'fehler'].indexOf(S.page.status) >= 0; }
+
+/** Karte -> Fach im Raster: nach der Lage im Foto, wenn das eindeutig aufgeht, sonst der Reihe nach */
+function cells(karten, cols, rows) {
+  const seq = karten.map((_, i) => i);
+  if (!karten.length || karten.length > cols * rows) return seq;
+  const box = karten.map((k) => {
+    const xs = k.quad.map((p) => p[0]), ys = k.quad.map((p) => p[1]);
+    return { x: xs.reduce((a, b) => a + b) / 4, y: ys.reduce((a, b) => a + b) / 4, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  });
+  const med = (a) => a.slice().sort((p, q) => p - q)[a.length >> 1];
+  const pw = med(box.map((b) => b.w)) * 1.06, ph = med(box.map((b) => b.h)) * 1.04;
+  const x0 = Math.min(...box.map((b) => b.x)), y0 = Math.min(...box.map((b) => b.y));
+  const out = box.map((b) => {
+    const c = Math.round((b.x - x0) / pw), r = Math.round((b.y - y0) / ph);
+    return c < cols && r < rows ? r * cols + c : -1;
+  });
+  return out.indexOf(-1) >= 0 || new Set(out).size < out.length ? seq : out;
+}
+
+/** Fach je Karte: wie am PC hingezogen (fach), sonst nach der Lage im Foto. Eine neu erkannte Karte ohne Fach kommt
+ *  ins Fach ihrer Lage, wenn es frei ist, sonst ins erste freie. */
+function placement(p, cols, rows) {
+  const auto = cells(p.karten, cols, rows);
+  if (!p.karten.some((k) => k.fach != null)) return auto;
+  const used = new Set(p.karten.map((k) => k.fach).filter((f) => f != null));
+  return p.karten.map((k, i) => {
+    if (k.fach != null) return k.fach;
+    let f = used.has(auto[i]) ? -1 : auto[i];
+    for (let c = 0; f < 0; c++) if (!used.has(c)) f = c;
+    used.add(f);
+    return f;
+  });
+}
+
+function infoTag(k) {
+  const a = k.weg ? 'weg' : (k.info && k.info.aktion) || 'neu';
+  const text = { zuordnen: 'zuordnen', neu: 'neu', vorhanden: 'schon im Ordner', weg: 'weggelassen' }[a] || a;
+  return '<span class="tag ' + a + '">' + text + '</span>';
+}
+
+function renderPage() {
+  const p = S.page;
+  const l = findPage(p.id);
+  const lauf = l ? l.lauf : null;
+  const [cols, rows0] = p.art === 'lose' ? [3, 3] : (GRID[p.faecher] || [3, 3]);
+  const at = S.place = placement(p, cols, Math.max(rows0, Math.ceil(p.karten.length / cols)));
+  const rows = Math.max(rows0, Math.ceil(p.karten.length / cols), Math.floor(Math.max(-1, ...at) / cols) + 1);
+  const slot = [];
+  at.forEach((c, i) => { slot[c] = i; });
+  const update = p.art === 'aktualisieren';
+  const doppelt = p.doppelt && findPage(p.doppelt);
+  let head = '<div class="pagehead"><h2>Seite ' + p.nr + '</h2><span class="hint">' + esc(lauf ? runName(lauf) : '') + '</span>' +
+    '<span class="sp"></span>';
+  if (editable()) {
+    head += '<button onclick="askPhone(null)">Seite neu aufnehmen</button><button onclick="discard()">Verwerfen</button>' +
+      '<button class="main" onclick="accept()" title="Enter">' + (update ? 'Geprüft' : (p.status === 'fehler' && p.karten.length ? 'Nochmal ins Sheet' : 'Übernehmen')) + ' <kbd>Enter</kbd></button>';
+  }
+  head += '</div>';
+  let notes = '';
+  if (p.status === 'erkennt') notes += '<div class="warnbox">Der Scanner erkennt die Karten noch …</div>';
+  if (p.fehler) notes += '<div class="errbox">' + esc(p.fehler) + '</div>';
+  if (p.status === 'senden') notes += '<div class="warnbox">Geht gerade ins Sheet …</div>';
+  if (p.status === 'uebernommen') notes += '<div class="warnbox">Diese Seite ist im Sheet.' + (p.meldung ? ' ' + esc(p.meldung) : '') + '</div>';
+  if (doppelt) notes += '<div class="warnbox">Sieht aus wie Seite ' + doppelt.nr + ' (doppelt fotografiert?). Dann diese Seite verwerfen.</div>';
+  if (p.unscharf && !['senden', 'uebernommen'].includes(p.status)) {
+    notes += '<div class="warnbox">Das Foto ist unscharf: Die Nummern sind kaum lesbar, die Treffer gehen nur nach dem Bild. Lieber „Seite neu aufnehmen“.</div>';
+  }
+  if (update && p.status !== 'erkennt') {
+    notes += '<p class="hint">' + (p.modus === 'ganz' ? 'Ganzer Ordner: ' : '') + (p.ersetztNr ? 'Ersetzt Seite ' + p.ersetztNr + ' des Ordners.' :
+      (p.modus === 'ganz' ? '' : 'Neue Seite, kommt hinten in den Ordner.')) + (p.modus === 'seiten' ? ' Ändern lässt sich das am Handy (Seite antippen).' : '') +
+      ' Ins Sheet geht alles erst beim Abschluss.</p>';
+  }
+  if (!S.z.verbunden && p.status === 'bereit') notes += '<p class="hint">Ohne Verbindung zum Sheet weiß der Scanner nicht, welche Karten du schon hast: alle zeigen „neu“.</p>';
+  const ed = editable(), sel = ed && p.karten[S.card];
+  const polys = p.karten.map((k, i) => '<polygon id="poly' + i + '" class="' + (i === S.card ? 'sel ' : '') + (k.weg ? 'weg ' : '') + (k.unsicher && !k.weg ? 'unsure' : '') +
+    '" points="' + pts(k.quad) + '" onpointerdown="startDrag(event,' + i + ')"/><text x="' + (k.quad[0][0] + 0.01) +
+    '" y="' + (k.quad[0][1] + 0.04) + '">' + (i + 1) + '</text>').join('') + '<polygon id="polyNew" class="sel" points="0,0" style="display:none"/>';
+  const handles = sel ? sel.quad.map((q, c) => '<div class="hd" id="hd' + c + '" style="left:' + q[0] * 100 + '%;top:' + q[1] * 100 + '%" onpointerdown="startDrag(event,' +
+    S.card + ',' + c + ')"></div>').join('') : '';
+  // Foto, Raster und gewählte Karte nebeneinander: Foto und Raster so groß, dass sie ganz ins Fenster passen (Höhe)
+  const wh = p.breite && p.hoehe ? p.breite / p.hoehe : 3 / 4;
+  const photo = '<div class="photocol" style="width:min(30vw, calc((100vh - 190px) * ' + wh.toFixed(4) + '))"><div class="photo' + (ed ? ' edit' : '') + '"><img src="/bild/' +
+    encodeURIComponent(p.id) + '?v=' + (p.foto || 0) + '" alt="Foto der Seite" style="aspect-ratio:' + wh.toFixed(4) + '"><svg id="photoSvg" viewBox="0 0 1 1" preserveAspectRatio="none" ' +
+    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + '</div>' + (ed ? '<div class="phototools"><span class="hint">Rechteck ziehen: verschieben, ' +
+    'an den Ecken: anpassen, auf freier Fläche aufziehen: neue Karte.</span>' + (sel ? '<button onclick="deleteQuad()">Rechteck ' + (S.card + 1) + ' löschen</button>' : '') +
+    '</div>' : '') + '</div>';
+  let grid = '<div class="grid" style="grid-template-columns:repeat(' + cols + ',1fr);width:min(27vw, calc((100vh - 190px) / ' +
+    (rows * 1.42).toFixed(2) + ' * ' + cols + '))">';
+  // Karten ins andere Fach ziehen, auf eine Karte gezogen tauschen die beiden
+  const drop = (c) => (ed ? ' ondragover="dragOver(event)" ondragleave="this.classList.remove(\'over\')" ondrop="dropCard(event,' + c + ')"' : '');
+  const cell = (i, c) => {
+    const k = p.karten[i], g = k.gewaehlt;
+    return '<div class="cell' + (i === S.card ? ' sel' : '') + (k.unsicher && !k.weg ? ' unsure' : '') + (k.weg ? ' weg' : '') + '" onclick="pick(' + i + ')"' +
+      (ed ? ' draggable="true" ondragstart="dragCard(event,' + i + ')" ondragend="dragEnd()"' : '') + drop(c) + '>' +
+      cardImg(g, k.sprache) + '<span class="no">' + (i + 1) + '</span>' + infoTag(k) + '<div class="cap"><b>' + esc(g ? g.name : 'keine Karte') + '</b>' +
+      [g ? setSym(g) + ' ' + esc(numText(g)) : '', k.sprache === 'DE' ? '' : esc(k.sprache), k.variante !== 'base' ? esc(label(VARIANTS, k.variante)) : '',
+        k.zustand ? esc(k.zustand) : ''].filter(Boolean).join(' · ') + '</div>' +
+      (ed ? '<div class="hov"><button title="Andere Treffer" onclick="event.stopPropagation();pick(' + i + ',\'treffer\')">Treffer</button>' +
+        '<button onclick="event.stopPropagation();pick(' + i + ');setWeg(' + !k.weg + ')">' + (k.weg ? 'Doch rein' : 'Weglassen') + '</button>' +
+        '<button title="Nummer oder Name eingeben" onclick="event.stopPropagation();pick(' + i + ',\'suche\')">Nummer</button></div>' : '') + '</div>';
+  };
+  for (let c = 0; c < cols * rows; c++) grid += slot[c] == null ? '<div class="cell empty"' + drop(c) + '></div>' : cell(slot[c], c);
+  grid += '</div>';
+  $('view').innerHTML = head + notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
+    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>';
+  renderCard();
+}
+
+function label(list, v) { const x = list.find((o) => o[0] === v); return x ? x[1] : v; }
+
+function options(list, v) { return list.map((o) => '<option value="' + o[0] + '"' + (o[0] === v ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join(''); }
+
+function pick(i, focus) {
+  S.card = i;
+  S.focus = focus || null;
+  if (focus !== 'suche') S.search = S.search && S.search.karte === i ? S.search : null;
+  renderPage();
+  const el = focus && document.querySelector('[data-focus="' + focus + '"]');
+  if (el) { el.scrollIntoView({ block: 'center' }); el.focus(); }
+}
+
+function renderCard() {
+  const p = S.page, i = S.card, k = p.karten[i];
+  const box = $('cardPanel');
+  if (!k) { box.innerHTML = ''; return; }
+  const g = k.gewaehlt, ed = editable();
+  let html = '<div class="panel card"><h3>Karte ' + (i + 1) + ': ' + esc(g ? g.name : 'keine Karte') + '</h3>' +
+    '<div class="compare"><div><div class="hint">Foto</div><img src="data:image/jpeg;base64,' + k.bild + '" alt=""></div>' +
+    '<div><div class="hint">Erkannt</div>' + cardImg(g, k.sprache, 'high') + '</div></div>' +
+    (g ? '<div>' + setSym(g) + ' Nummer ' + esc(numText(g)) + (g.score != null ? ' · Ähnlichkeit ' + Math.round(g.score * 100) + ' %' : ' · selbst gewählt') + '</div>' : '') +
+    '<div class="hint">Gelesene Nummer: ' + esc(k.nummerEingabe || k.nummer || '–') + (g && g.numberMatch ? ' (passt)' : '') + '</div>' +
+    (k.unsicher && !k.weg ? '<div style="color:var(--warn);font-weight:600">Unsicher: bitte vergleichen.</div>' : '') +
+    (k.nah ? '<div class="hint">aus der Nahaufnahme</div>' : '') + (k.nahLaeuft ? '<div class="hint">Nahaufnahme wird erkannt …</div>' : '') + exemplarHtml(k, ed);
+  if (ed) {
+    const s = S.search && S.search.karte === i ? S.search : null;
+    html += '<div class="fields"><label>Variante<select onchange="change({variante:this.value})">' + options(VARIANTS, k.variante) + '</select></label>' +
+      '<label>Zustand<select onchange="change({zustand:this.value})">' + options(CONDS, k.zustand) + '</select></label>' +
+      '<label>Sprache<select onchange="change({sprache:this.value})">' + options(LANGS, k.sprache) + '</select></label></div>' +
+      '<div class="row"><button onclick="setWeg(' + !k.weg + ')">' + (k.weg ? 'Doch übernehmen' : 'Weglassen') + ' <kbd>Entf</kbd></button>' +
+      '<button class="small" onclick="askPhone(' + i + ')">Nahaufnahme am Handy</button></div>' +
+      '<div class="row"><input type="text" id="q" data-focus="suche" placeholder="Nummer oder Name, z. B. 28/102 oder Glurak 4/102" style="flex:1;min-width:0" value="' +
+      esc(s ? s.q : '') + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();findCard()}"><button onclick="findCard()">Suchen</button></div>' + (s ? s.html : '');
+  }
+  if (ed && k.kandidaten.length) {
+    html += '<h2 style="font-size:14px;margin:12px 0 0" data-focus="treffer" tabindex="-1">Andere Treffer <span class="hint">(Taste 1 bis ' + k.kandidaten.length + ')</span></h2><div class="tiles">' +
+      k.kandidaten.map((c, n) => '<div class="tile' + (!k.eigene && k.wahl === n ? ' sel' : '') + '" onclick="change({wahl:' + n + '})">' + cardImg(c, k.sprache) +
+        '<div><b>' + (n + 1) + '.</b> ' + esc(c.name) + '<br>' + setSym(c) + ' ' + esc(numText(c)) + '<br>' + Math.round(c.score * 100) + ' %' +
+        (c.numberMatch ? ', Nr. passt' : '') + '</div></div>').join('') + '</div>';
+  }
+  box.innerHTML = html + '</div>';
+}
+
+function exemplarHtml(k, ed) {
+  const info = k.info || {};
+  if (k.weg) return '<div class="hint">Wird nicht übernommen.</div>';
+  if (info.aktion === 'vorhanden') return '<div>Steht schon mit diesem Ordner im Sheet: bleibt, wie es ist.</div>';
+  let h = '';
+  if (info.aktion === 'zuordnen') {
+    const e = info.exemplar;
+    h += '<div style="margin-top:6px">Hast du schon ohne Ordner: dieses Exemplar bekommt den Ordner (' + esc(exText(e)) + ').</div>';
+    if (ed && info.auswahl && info.auswahl.length) {
+      h += '<div class="row">Welches? <select onchange="change({exemplar:this.value})">' + info.auswahl.map((r) => '<option value="' + esc(r.eid) + '"' +
+        (r.eid === e.eid ? ' selected' : '') + '>' + esc(exText(r)) + (r.count > 1 ? ' (' + r.count + '×)' : '') + '</option>').join('') + '</select></div>';
+    }
+  } else if (info.aktion === 'neu') {
+    h += '<div style="margin-top:6px">Kommt als neues Exemplar dazu.</div>';
+  }
+  if (ed && (info.aktion === 'zuordnen' || k.neuesExemplar)) {
+    h += '<label class="row"><input type="checkbox" ' + (k.neuesExemplar ? 'checked' : '') + ' onchange="change({neuesExemplar:this.checked})"> als neues Exemplar hinzufügen statt zuordnen</label>';
+  }
+  return h;
+}
+
+function exText(r) {
+  // im Sheet steht die Variante als normal, holo, reverse oder firstEdition
+  return [{ normal: 'Normal', holo: 'Holo' }[r.variant] || label(VARIANTS, r.variant), r.cond || 'ohne Zustand', r.lang].filter(Boolean).join(', ');
+}
+
+async function change(ch) {
+  const p = S.page;
+  const res = await act(() => api('karte', { seite: p.id, i: S.card, aenderung: ch }));
+  if (!res) return;
+  if (res.meldung) toast(res.meldung);
+  if ('wahl' in ch || 'eigene' in ch || 'nummer' in ch) S.search = null;
+  await openPage(p.id, true);
+}
+
+function setWeg(v) { change({ weg: v }); }
+
+/** Feld bei der Karte: nur eine Nummer (28/102, TG05) wählt unter den Karten mit gleichem Bild, ein Name sucht bei tcgdex */
+function findCard() {
+  const q = $('q').value.trim();
+  if (/^[a-z]{0,5}\d+[a-z]?(\/[a-z]{0,5}\d+)?$/i.test(q.replace(/\s*\/\s*/g, '/'))) change({ nummer: q });
+  else if (q) search();
+}
+
+async function accept() {
+  const p = S.page;
+  if (!editable()) return;
+  if (!await act(() => api('uebernehmen', { seite: p.id }))) return;
+  toast(p.art === 'aktualisieren' ? 'Seite ' + p.nr + ' geprüft.' : 'Seite ' + p.nr + ' geht ins Sheet.');
+  await poll();
+  nextPage(p.id);
+}
+
+/** Nach dem Prüfen: die nächste Seite, die geprüft werden muss (erst im selben Scan) */
+function nextPage(after) {
+  const cur = findPage(after);
+  const runs = cur ? [cur.lauf].concat(S.z.laeufe.filter((l) => l.id !== cur.lauf.id)) : S.z.laeufe;
+  for (const l of runs) {
+    const p = l.seitenListe.find((x) => x.status === 'bereit' && x.id !== after);
+    if (p) { openPage(p.id); return; }
+  }
+  const lauf = cur && cur.lauf;
+  if (lauf && lauf.art === 'aktualisieren' && !lauf.seitenListe.some((x) => x.status === 'erkennt')) { openClosing(lauf.id); return; }
+  if (cur) openPage(after, true);
+}
+
+async function discard() {
+  const p = S.page;
+  if (!window.confirm('Seite ' + p.nr + ' verwerfen? Das Foto wird gelöscht.')) return;
+  if (!await act(() => api('verwerfen', { seite: p.id }))) return;
+  S.view = null; S.page = null; S.sel = null;
+  await poll();
+  if (!S.view) autoSelect();
+}
+
+// ---------------------------------------------------------------- Rechtecke im Foto: verschieben, Ecken anpassen, neu aufziehen, löschen
+
+function pts(q) { return q.map((x) => x[0] + ',' + x[1]).join(' '); }
+
+function area(q) {
+  let a = 0;
+  for (let n = 0; n < 4; n++) a += q[n][0] * q[(n + 1) % 4][1] - q[(n + 1) % 4][0] * q[n][1];
+  return Math.abs(a) / 2;
+}
+
+/** Mausposition als Anteil von Breite und Höhe des Fotos */
+function photoPoint(ev) {
+  const r = $('photoSvg').getBoundingClientRect();
+  return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
+}
+
+/** i: Karte (null: freie Fläche, neues Rechteck), corner: Ecke 0-3 (null: ganzes Rechteck) */
+function startDrag(ev, i, corner) {
+  if (ev.button !== 0) return;
+  ev.stopPropagation();
+  if (!editable() || S.saving) { if (i != null) pick(i); return; }
+  ev.preventDefault();
+  const k = i == null ? null : S.page.karten[i];
+  S.drag = { i: i, corner: corner == null ? null : corner, p0: photoPoint(ev), x: ev.clientX, y: ev.clientY,
+    quad0: k ? k.quad.map((q) => q.slice()) : null, quad: null, moved: false };
+  window.addEventListener('pointermove', moveDrag);
+  window.addEventListener('pointerup', endDrag);
+  window.addEventListener('pointercancel', endDrag);
+}
+
+function moveDrag(ev) {
+  const d = S.drag;
+  if (!d) return;
+  const p = photoPoint(ev);
+  let dx = p[0] - d.p0[0], dy = p[1] - d.p0[1];
+  if (!d.moved && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) < 6) return;  // noch ein Klick: ein Wackler soll die Karte nicht neu erkennen
+  d.moved = true;
+  if (d.i == null) {
+    const x0 = Math.min(d.p0[0], p[0]), x1 = Math.max(d.p0[0], p[0]), y0 = Math.min(d.p0[1], p[1]), y1 = Math.max(d.p0[1], p[1]);
+    d.quad = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  } else if (d.corner == null) {  // verschieben, ohne das Foto zu verlassen
+    const xs = d.quad0.map((q) => q[0]), ys = d.quad0.map((q) => q[1]);
+    dx = Math.max(-Math.min(...xs), Math.min(1 - Math.max(...xs), dx));
+    dy = Math.max(-Math.min(...ys), Math.min(1 - Math.max(...ys), dy));
+    d.quad = d.quad0.map((q) => [q[0] + dx, q[1] + dy]);
+  } else {
+    d.quad = d.quad0.map((q, c) => (c === d.corner ? p : q));
+  }
+  const el = $(d.i == null ? 'polyNew' : 'poly' + d.i);
+  el.setAttribute('points', pts(d.quad));
+  el.style.display = '';
+  if (d.i === S.card) d.quad.forEach((q, c) => { const h = $('hd' + c); if (h) { h.style.left = q[0] * 100 + '%'; h.style.top = q[1] * 100 + '%'; } });
+}
+
+async function endDrag() {
+  window.removeEventListener('pointermove', moveDrag);
+  window.removeEventListener('pointerup', endDrag);
+  window.removeEventListener('pointercancel', endDrag);
+  const d = S.drag;
+  S.drag = null;
+  if (!d) return;
+  if (!d.moved) { if (d.i != null) pick(d.i); return; }  // nur geklickt: Karte wählen
+  if (area(d.quad) < 0.002) { renderPage(); return; }    // zu klein für eine Karte (so prüft es auch der Scanner)
+  S.saving = true;
+  $(d.i == null ? 'polyNew' : 'poly' + d.i).classList.add('busy');
+  toast('Die Karte im Rechteck wird erkannt …');
+  const res = await act(() => api('umriss', { seite: S.page.id, i: d.i, quad: d.quad }));
+  if (res) { S.card = res.i; S.search = null; }
+  await openPage(S.page.id, true);
+  S.saving = false;  // erst jetzt: bis hier zeigt die Seite noch die alten Rechtecke
+  if (res) toast('Karte ' + (res.i + 1) + ' neu erkannt.');
+}
+
+function dragCard(ev, i) {
+  S.dragCard = i;
+  ev.dataTransfer.effectAllowed = 'move';
+  ev.dataTransfer.setData('text/plain', 'Karte ' + (i + 1));
+}
+
+function dragOver(ev) {
+  if (S.dragCard == null) return;
+  ev.preventDefault();
+  ev.currentTarget.classList.add('over');
+}
+
+function dragEnd() {
+  S.dragCard = null;
+  document.querySelectorAll('.over').forEach((el) => el.classList.remove('over'));
+}
+
+/** Gezogene Karte in Fach c. Lag dort eine Karte, tauschen die beiden. */
+async function dropCard(ev, c) {
+  ev.preventDefault();
+  const i = S.dragCard;
+  dragEnd();
+  if (i == null || S.place[i] === c) return;
+  const at = S.place.slice(), j = at.indexOf(c);
+  if (j >= 0) at[j] = at[i];
+  at[i] = c;
+  if (await act(() => api('faecher', { seite: S.page.id, faecher: at }))) { S.card = i; await openPage(S.page.id, true); }
+}
+
+async function deleteQuad() {
+  const p = S.page, i = S.card;
+  if (!editable() || !p.karten[i]) return;
+  if (!await act(() => api('karteLoeschen', { seite: p.id, i: i }))) return;
+  toast('Rechteck ' + (i + 1) + ' gelöscht.');
+  S.card = Math.max(0, Math.min(i, p.karten.length - 2));
+  S.search = null;
+  await openPage(p.id, true);
+}
+
+async function askPhone(i) {
+  const p = S.page;
+  const res = await act(() => api('handy', { seite: p.id, karte: i }));
+  if (res) toast('Am Handy erscheint: „' + res.text + '“.');
+}
+
+// ---------------------------------------------------------------- Suche (derselbe Ablauf wie im Sheet, #43)
+
+let SEARCH = null;
+const direct = { memo: {}, sets: null };
+
+async function search() {
+  const q = $('q').value.trim();
+  if (!q) return;
+  const i = S.card;
+  S.search = { karte: i, seite: S.page.id, q: q, html: '<p class="hint">Suche …</p>', cards: [] };
+  renderCard();
+  try {
+    if (!SEARCH) {
+      const r = await api('suche');
+      SEARCH = r.quelltext ? new Function('return ' + r.quelltext)() : null;  // Quelltext aus deinem Sheet (searchJs_)
+      if (!SEARCH) throw new Error('Die Suche aus dem Sheet ließ sich nicht laden.');
+    }
+    const nn = SEARCH.split(q, '');
+    showResults(await runDirect(SEARCH.search({ name: nn.name, number: nn.number, set: '' })), i);
+  } catch (e) {
+    S.search.html = '<p class="err">' + esc(e.message) + '</p>';
+    if (S.card === i) renderCard();
+  }
+}
+
+function showResults(res, i) {
+  const s = S.search;
+  if (!s || s.karte !== i) return;
+  const notes = (res.notes || []).map((n) => '<div class="hint">' + esc(n) + '</div>').join('');
+  if (res.stage === 'pickSet') {
+    s.sets = res.sets || [];
+    s.number = res.number;
+    s.html = notes + '<p>In welchem Set? <input type="text" placeholder="Set filtern" oninput="filterSets(this.value)"></p><div class="tiles" id="setTiles"></div>';
+    renderCard();
+    filterSets('');
+    return;
+  }
+  s.cards = res.cards || [];
+  s.html = notes + (s.cards.length ? '<div class="tiles">' + s.cards.map((c, n) => '<div class="tile" onclick="pickFound(' + n + ')">' + cardImg(c, 'EN') +
+    '<div>' + esc(c.name) + '<br>' + setSym(c) + ' ' + esc(c.localId) + (c.setSize ? '/' + esc(c.setSize) : '') + '</div></div>').join('') + '</div>' :
+    '<p class="hint">Keine Karte gefunden.</p>');
+  renderCard();
+}
+
+function filterSets(t) {
+  const s = S.search;
+  t = t.trim().toLowerCase();
+  const list = s.sets.filter((x) => (t ? (x.name + ' ' + x.nameEn + ' ' + x.id).toLowerCase().indexOf(t) >= 0 : x.preferred || !s.sets.some((y) => y.preferred))).slice(0, 40);
+  $('setTiles').innerHTML = list.map((x) => '<div class="tile" onclick="pickSet(\'' + esc(x.id) + '\')"><div><b>' + esc(x.name) + '</b><br>' + esc(x.id) + '</div></div>').join('') ||
+    '<p class="hint">Kein Set passt.</p>';
+}
+
+async function pickSet(id) {
+  const s = S.search, i = s.karte;
+  try {
+    const card = await runDirect(SEARCH.setNumber(id, s.number));
+    showResults({ cards: card ? [card] : [] }, i);
+  } catch (e) { toast(e.message, true); }
+}
+
+function pickFound(n) {
+  const c = S.search.cards[n];
+  change({ eigene: { id: c.id, name: c.name, localId: c.localId, setId: c.setId, setName: c.setName, image: c.image } });
+}
+
+function runDirect(flow) {
+  return new Promise((resolve, reject) => {
+    const step = (answers) => {
+      let s;
+      try { s = flow.next(answers); } catch (e) { reject(e); return; }
+      if (s.done) resolve(s.value);
+      else Promise.all(s.value.map(directNeed)).then(step, reject);
+    };
+    step(undefined);
+  });
+}
+
+async function directNeed(n) {
+  if (n[0] === 'sets') return directSets();
+  if (n[0] === 'tr') {
+    try { return { ok: true, data: (await api('uebersetzen', { name: n[1] })).name || null }; } catch (e) { return { ok: false, error: e.message }; }
+  }
+  return directGet(SEARCH.url(n));
+}
+
+async function directGet(url) {
+  if (Object.prototype.hasOwnProperty.call(direct.memo, url)) return { ok: true, data: direct.memo[url] };
+  try {
+    const r = await fetch(url);
+    if (r.status === 404) return { ok: false, notFound: true };
+    if (!r.ok) return { ok: false, error: 'HTTP ' + r.status };
+    const d = await r.json();
+    direct.memo[url] = d;
+    return { ok: true, data: d };
+  } catch (e) {
+    return { ok: false, error: 'tcgdex nicht erreichbar' };
+  }
+}
+
+async function directSets() {
+  if (direct.sets) return { ok: true, data: direct.sets };
+  const r = await Promise.all([directGet(SEARCH.url(['sets', 'de'])), directGet(SEARCH.url(['sets', 'en']))]);
+  if (!r[0].ok || !r[1].ok) return { ok: false, error: r[0].error || r[1].error || 'keine Sets' };
+  direct.sets = SEARCH.sets(r[0].data, r[1].data);
+  return { ok: true, data: direct.sets };
+}
+
+// ---------------------------------------------------------------- Abschluss einer Aktualisierung
+
+async function openClosing(id) {
+  const c = await act(() => api('abschluss', { lauf: id }));
+  if (!c) return;
+  S.view = 'abschluss';
+  S.sel = id;
+  S.closing = Object.assign(c, { lauf: id, einzeln: c.einzeln || {}, wahl: c.wahl || 'behalten' });
+  renderRuns();
+  renderClosing();
+}
+
+function renderClosing() {
+  const c = S.closing;
+  const l = S.z.laeufe.find((x) => x.id === c.lauf);
+  const rows = c.fehlend.map((f) => {
+    const v = c.einzeln[String(f.n)] || c.wahl;
+    return '<tr><td>' + esc(f.name || f.id) + '</td><td>' + esc(f.setName || '') + ' ' + esc(f.localId || '') + '</td><td>' + esc(exText(f)) + '</td><td><select onchange="setOne(' + f.n + ',this.value)">' +
+      options([['behalten', 'ohne Ordner behalten'], ['entfernen', 'aus der Sammlung entfernen']], v) + '</select></td></tr>';
+  }).join('');
+  $('view').innerHTML = '<div class="pagehead"><h2>' + esc(l ? runName(l) : 'Abschluss') + ': Abschluss</h2></div>' +
+    (l && !l.fertig ? '<div class="warnbox">Das Handy ist noch nicht fertig. Abschließen kannst du trotzdem, wenn alle Seiten geprüft sind.</div>' : '') +
+    (c.offen ? '<div class="warnbox">Noch ' + (c.offen === 1 ? '1 Seite' : c.offen + ' Seiten') + ' prüfen, dann geht es weiter.</div>' : '') +
+    '<div class="panel"><h2>Kommt in den Ordner (' + c.neu.length + ')</h2>' + (c.neu.length ? '<table class="list"><tr><th>Seite</th><th>Karte</th><th></th></tr>' +
+      c.neu.map((n) => '<tr><td>' + n.seite + '</td><td>' + esc(n.karte ? n.karte.name + ' · ' + n.karte.setName + ' ' + numText(n.karte) : '') + '</td><td>' +
+        (n.aktion === 'zuordnen' ? 'hast du schon ohne Ordner' : 'neues Exemplar') + '</td></tr>').join('') + '</table>' : '<p class="hint">Nichts Neues.</p>') + '</div>' +
+    '<div class="panel"><h2>Nicht mehr im Ordner (' + c.fehlend.length + ')</h2>' + (c.fehlend.length ?
+      '<div class="row">Für alle: <label><input type="radio" name="wahl" ' + (c.wahl === 'behalten' ? 'checked' : '') + ' onchange="setAll(\'behalten\')"> ohne Ordner behalten</label>' +
+      '<label><input type="radio" name="wahl" ' + (c.wahl === 'entfernen' ? 'checked' : '') + ' onchange="setAll(\'entfernen\')"> aus der Sammlung entfernen</label></div>' +
+      '<table class="list"><tr><th>Karte</th><th>Set</th><th>Exemplar</th><th>Was passiert</th></tr>' + rows + '</table>' : '<p class="hint">Alle Karten sind noch da.</p>') + '</div>' +
+    '<div class="row" style="margin-top:14px"><button class="main" ' + (c.offen ? 'disabled' : '') + ' onclick="closeRun()">Abschließen und ins Sheet</button></div>';
+}
+
+function setAll(v) { S.closing.wahl = v; S.closing.einzeln = {}; renderClosing(); }
+function setOne(n, v) { S.closing.einzeln[String(n)] = v; }
+
+async function closeRun() {
+  const c = S.closing;
+  if (!await act(() => api('abschliessen', { lauf: c.lauf, wahl: c.wahl, einzeln: c.einzeln }))) return;
+  toast('Abschluss geht ins Sheet.');
+  S.view = null; S.closing = null; S.sel = null;
+  await poll();
+}
+
+// ---------------------------------------------------------------- Tastatur
+
+document.addEventListener('keydown', (ev) => {
+  if (S.view !== 'seite' || !S.page || ev.ctrlKey || ev.metaKey || ev.altKey) return;
+  const tag = (ev.target.tagName || '').toLowerCase();
+  if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
+  const p = S.page, n = p.karten.length;
+  const [cols] = p.art === 'lose' ? [3] : (GRID[p.faecher] || [3]);
+  const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[ev.key];
+  if (move && n) {
+    ev.preventDefault();
+    const slots = S.place.map((c, i) => [c, i]).sort((a, b) => a[0] - b[0]);
+    const pos = slots.findIndex((s) => s[1] === S.card);
+    const cur = slots[pos][0], target = cur + move;
+    let best = slots[pos];
+    if (move === 1 || move === -1) best = slots[Math.max(0, Math.min(slots.length - 1, pos + move))];
+    else best = slots.filter((s) => (move > 0 ? s[0] >= target : s[0] <= target)).sort((a, b) => Math.abs(a[0] - target) - Math.abs(b[0] - target))[0] || best;
+    pick(best[1]);
+  } else if (ev.key === 'Enter') {
+    ev.preventDefault();
+    accept();
+  } else if (ev.key === 'Delete' && editable() && n) {
+    setWeg(!p.karten[S.card].weg);
+  } else if (/^[1-9]$/.test(ev.key) && editable() && n) {
+    const k = p.karten[S.card], w = Number(ev.key) - 1;
+    if (w < k.kandidaten.length) change({ wahl: w });
+  }
+});
+
+poll().then(() => { if (!S.view && S.z) autoSelect(); });
+setInterval(poll, 1500);
+</script>
+</body>
+</html>

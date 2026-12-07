@@ -7,6 +7,21 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Oben einen Abschnitt `## [1.2.0]` anlegen, ohne Datum. Das Datum trägt `tools/release.js` beim Release ein.
 - Je Neuerung ein kurzer Stichpunkt (höchstens 70 Zeichen, kein ganzer Satz), aus Sicht der Nutzer, als einfacher Text ohne Markdown (die Tabellen zeigen ihn so, wie er hier steht) und ohne Punkt am Ende. Details gehören in die Anleitung, nicht hierher.
 
+## [1.3.0] – 2026-12-08
+
+- Kartenscanner am PC: Handy fotografiert, PC erkennt die Karten
+- Handykamera erkennt die Ordnerseite und löst von selbst aus
+- Handy wartet auf ein scharfes Bild und meldet unscharfe Fotos
+- Ordner anlegen, aktualisieren oder Karten ohne Ordner scannen
+- Karten ohne Ordner aus der Sammlung bekommen auf Wunsch den Ordner
+- Am PC jede Seite prüfen, dann ins Sheet übernehmen
+- Am PC Rechtecke verschieben, anpassen, neu ziehen oder löschen
+- Am PC Karten im Raster verschieben und tauschen
+- Ordner je Exemplar in der neuen Spalte Ordner im Blatt Daten
+- Menü Pokémon > Kartenscanner verbinden zeigt den Verbindungscode
+- Kartenscanner.exe für Windows, Anleitung im Ordner server
+- Google fragt einmal neu nach Rechten: wer die Handy-Seite öffnet
+
 ## [1.2.3] – 2026-11-04
 
 - Set-Symbole erscheinen jetzt wirklich statt des Set-Namens

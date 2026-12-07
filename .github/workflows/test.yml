@@ -48,6 +48,25 @@ jobs:
       - name: Kanal, CHANGELOG.md und Dateiköpfe
         run: node tools/release.js --check
 
+  server:
+    # Kartenscanner (#19, #69): Tests mit gezeichneten Testkarten, ohne DINOv2 (die ONNX-Ausfuhr testet der Test nur mit torch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Abhängigkeiten
+        run: |
+          pip install -r requirements.txt pytest pillow
+          sudo apt-get install -y fonts-dejavu-core libgl1
+      - name: Tests
+        run: python -m pytest -q tests
+
   vorlage:
     name: Vorlage
     needs: test

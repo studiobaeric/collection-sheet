@@ -1,0 +1,4 @@
+# Nur auf GitHub (kartendaten.yml), um DINOv2 einmal nach ONNX zu wandeln: torch==2.15.0 kommt aus dem CPU-Index von PyTorch
+transformers==5.22.1
+onnx==1.23.2
+onnxscript==0.7.2

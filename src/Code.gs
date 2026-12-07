@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.2.3
+ *  Pokémon-Sammlung · Version 1.3.0
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -35,7 +35,7 @@
 const API = 'https://api.tcgdex.net/v2/';
 
 // Version dieses Codes (Releases auf GitHub, siehe Update.gs). Vorabversionen z. B. '1.1.0-beta.1'.
-const TOOL_VERSION = '1.2.3';
+const TOOL_VERSION = '1.3.0';
 
 const SHEETS = {
   dash: 'Dashboard',
@@ -862,14 +862,27 @@ function storeFindEid_(st, eid) {
   return -1;
 }
 
-/** Zeile „von Hand“ mit diesem Eintragsschlüssel (berechnet aus den Feldern), außer `except`. */
-function storeFindHand_(st, key, except) {
+/**
+ * Zeile „von Hand“ mit diesem Eintragsschlüssel (berechnet aus den Feldern) im selben Ordner (#70, '' = ohne Ordner),
+ * außer `except`.
+ */
+function storeFindHand_(st, key, except, ordner) {
   for (let i = 0; i < st.rows.length; i++) {
     if (i === except || !storeLive_(st, i)) continue;
     const r = st.rows[i];
-    if (isHandOrigin_(r[COL.origin]) && entryKey_(r) === key) return i;
+    if (isHandOrigin_(r[COL.origin]) && entryKey_(r) === key && ordnerOf_(st, r) === (ordner || '')) return i;
   }
   return -1;
+}
+
+/**
+ * Ordner eines Exemplars (#70): Zusatzspalte „Ordner“, die der Kartenscanner füllt; '' = ohne Ordner. Zeilen werden
+ * nur innerhalb desselben Ordners zusammengelegt. st: Arbeitskopie (dataStore_).
+ */
+const ORDNER_COL = 'Ordner';
+function ordnerOf_(st, r) {
+  const c = st.headers.indexOf(ORDNER_COL, NCOL);
+  return c < 0 ? '' : String(r[c] == null ? '' : r[c]).trim();
 }
 
 function storeGroupIdx_(st, gkey) {
@@ -1062,18 +1075,21 @@ function repairRows_(sh, rows) {
     const key = entryKey_(r);
     if (String(r[COL.key]) !== key) fix(i, COL.key, key);
   });
-  // neue Hand-Zeilen in die vorhandene Hand-Zeile desselben Schlüssels einrechnen (ältere Zeilen zuerst als Ziel)
+  // neue Hand-Zeilen in die vorhandene Hand-Zeile desselben Schlüssels und Ordners (#70) einrechnen (ältere Zeilen
+  // zuerst als Ziel)
   const handAt = {};
   const merged = {};
+  const oc = Object.keys(fresh).length ? dataHeaders_().indexOf(ORDNER_COL, NCOL) : -1;
+  const hk = function (r) { return r[COL.key] + (oc < 0 ? '' : '\n' + cellText_(r[oc] == null ? '' : r[oc]).trim()); };
   rows.forEach(function (r, i) {
     if (!isDataRow_(r) || fresh[i] || !isHandOrigin_(r[COL.origin])) return;
-    if (!(r[COL.key] in handAt)) handAt[r[COL.key]] = i;
+    if (!(hk(r) in handAt)) handAt[hk(r)] = i;
   });
   const now = new Date();
   rows.forEach(function (r, i) {
     if (!isDataRow_(r) || !fresh[i] || !isHandOrigin_(r[COL.origin])) return;
-    const j = handAt[r[COL.key]];
-    if (j == null) { handAt[r[COL.key]] = i; return; }
+    const j = handAt[hk(r)];
+    if (j == null) { handAt[hk(r)] = i; return; }
     const tgt = rows[j];
     tgt[COL.count] = (Number(tgt[COL.count]) || 0) + (Number(r[COL.count]) || 0);
     tgt[COL.changed] = now;
@@ -1548,6 +1564,7 @@ function onOpen() {
   menu
     .addItem('Ansicht neu aufbauen', 'ansichtNeuAufbauen')
     .addItem('Web-App-Link anzeigen', 'webAppLinkAnzeigen')
+    .addItem('Kartenscanner verbinden', 'kartenscannerVerbinden')
     .addToUi();
   // Startseite ist das Dashboard (Google öffnet sonst das zuletzt offene Blatt); ein verstecktes bleibt versteckt
   showDashboard_();
@@ -1597,6 +1614,9 @@ function importAnzeigen() {
 }
 
 function doGet() {
+  // Mit dem Kartenscanner (#70) steht eine Bereitstellung auf Zugriff „Jeder“: Seiten bekommt dann nur, wer das Skript
+  // selbst ausführt (der Besitzer, oder jeder bei „Ausführen als: Nutzer, der zugreift“), sonst nur einen Hinweis ohne Seite
+  if (scannerConn_() && !isOwnerVisit_()) return ContentService.createTextOutput('Diese Adresse gehört zum Kartenscanner am PC.');
   const gone = missingFilesText_();
   if (gone) return infoPage_(gone);
   if (takenOverBy_()) return takenOverPage_(true).addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -3837,7 +3857,7 @@ function storeSetGroupOwnPrice_(st, gkey, price, now) {
 function storeAddHand_(st, row, qty, ownPrice, now, trend) {
   const key = row[COL.key];
   const gkey = groupKey_(row);
-  let i = storeFindHand_(st, key, -1);
+  let i = storeFindHand_(st, key, -1, ordnerOf_(st, row));
   if (i >= 0) {
     const r = st.rows[i];
     r[COL.count] = (Number(r[COL.count]) || 0) + qty;
@@ -4014,6 +4034,349 @@ function addFreeCard(req) {
   tmrDone_();
   return result.prev || result;
 }
+
+// ---------------------------------------------------------------------------
+// 5c. Kartenscanner am PC (#70)
+// ---------------------------------------------------------------------------
+// Kartenscanner.exe (Ordner server/ im Repo) läuft auf einem Windows-PC im Heimnetz: Das Handy fotografiert die
+// Ordnerseiten, der PC erkennt die Karten, am PC wird geprüft und übernommen. Ins Sheet schreibt der PC per POST über
+// eine eigene Bereitstellung dieser Web-App (Ausführen als: Ich, Zugriff: Jeder). Jede Anfrage trägt ein Geheimnis;
+// Adresse und Geheimnis zusammen sind der Verbindungscode (Pokémon > Kartenscanner verbinden). Das Geheimnis steht in den
+// Skript-Eigenschaften, nicht im Blatt Einstellungen: Das kann jeder lesen, mit dem das Sheet geteilt ist. Je Exemplar
+// steht im Sheet nur der Ordner (Zusatzspalte „Ordner“, ordnerOf_), die Seiten kennt nur der PC.
+
+const SCANNER_PROP = 'KARTENSCANNER';
+const SCANNER_STALE = 'Die Sammlung hat sich inzwischen geändert. Bitte am PC noch einmal übernehmen.';
+
+/** Gespeicherte Verbindung {k (Geheimnis), url, ss} oder null. In einer kopierten Tabelle gilt sie nicht. */
+function scannerConn_() {
+  try {
+    const o = JSON.parse(PropertiesService.getScriptProperties().getProperty(SCANNER_PROP) || 'null');
+    return o && o.k && o.ss === ss_().getId() ? o : null;
+  } catch (e) { return null; }
+}
+
+/** Ruft der Besitzer die Web-App auf? Nur für ihn kennt Google die Adresse (Ausführen als: Ich). */
+function isOwnerVisit_() {
+  try {
+    const me = Session.getActiveUser().getEmail();
+    return !!me && me === Session.getEffectiveUser().getEmail();
+  } catch (e) { return false; }
+}
+
+/** POST des Kartenscanners: JSON {code, aktion, …} -> JSON {ok: true, …} oder {ok: false, fehler}. */
+function doPost(e) {
+  let out;
+  try {
+    let req = null;
+    try { req = JSON.parse(e.postData.contents); } catch (x) { /* unten abgelehnt */ }
+    if (!req || typeof req !== 'object') throw new Error('Unlesbare Anfrage.');
+    out = scannerApi_(req);
+    out.ok = true;
+  } catch (x) {
+    out = { ok: false, fehler: String(x && x.message ? x.message : x) };
+  }
+  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/**
+ * Aktionen: hallo -> {tabelle, version}; bestand -> {rows (scannerRows_)}; seite {rid, ops} -> {rows, meldung}
+ * (scannerSeite_); suche -> {quelltext (searchJs_)}; uebersetzen {name} -> {name (translateCardName)}
+ */
+function scannerApi_(req) {
+  const conn = scannerConn_();
+  if (!conn || req.code !== conn.k) {
+    throw new Error('Der Verbindungscode passt nicht (mehr). Bitte im Sheet unter Pokémon > Kartenscanner verbinden neu kopieren.');
+  }
+  const gone = missingFilesText_();
+  if (gone) throw new Error(gone);
+  if (takenOverBy_()) throw new Error(takenOverText_() + ' Dort unter Pokémon > Kartenscanner verbinden einen neuen Verbindungscode holen.');
+  upgradeIfNeeded_(true);
+  ensureSchema_();
+  switch (req.aktion) {
+    case 'hallo': return { tabelle: ss_().getName(), version: TOOL_VERSION };
+    case 'bestand': return { rows: scannerRows_(dataStore_()) };
+    case 'seite': return scannerSeite_(req);
+    case 'suche': return { quelltext: searchJs_() };
+    case 'uebersetzen': return { name: translateCardName(req.name) };
+  }
+  throw new Error('Unbekannte Anfrage. Bitte Kartenscanner und Sheet auf dieselbe Version bringen.');
+}
+
+/** Exemplare für den PC: Zeilen mit tcgdex-Karte und Anzahl über 0. */
+function scannerRows_(st) {
+  const out = [];
+  st.rows.forEach(function (r, i) {
+    const n = Number(r[COL.count]) || 0;
+    if (n <= 0 || !storeLive_(st, i) || !String(r[COL.id] || '')) return;
+    out.push({
+      eid: String(r[COL.eid]), id: String(r[COL.id]), name: String(r[COL.name] || ''), setName: String(r[COL.setName] || ''),
+      localId: String(r[COL.localId] || ''), variant: String(r[COL.variant] || ''), cond: String(r[COL.cond] || ''),
+      lang: langCode_(r[COL.lang]), version: versionText_(r[COL.version]), count: n, ordner: ordnerOf_(st, r),
+      img: String(r[COL.img] || '')
+    });
+  });
+  return out;
+}
+
+function scannerOrdner_(x) {
+  return String(x == null ? '' : x).trim();
+}
+
+/**
+ * Vorgänge einer Seite (neuer Ordner, lose Karten) oder eines Ordner-Abschlusses übernehmen. Jeder Vorgang betrifft ein
+ * Stück (server/scanner/plan.py): {op: 'neu', id, variant ('base'|'reverse'|'firstEdition'), cond, lang, ordner},
+ * {op: 'zuordnen', eid, ordner} (ein Stück ohne Ordner kommt in den Ordner), {op: 'ohneOrdner', eid}, {op: 'entfernen', eid}.
+ * Alle oder keiner: Passt einer nicht mehr zur Sammlung (der PC kannte einen älteren Stand), ändert sich nichts.
+ * rid: Kennung der Seite; kommt sie noch einmal (die Antwort ging unterwegs verloren), ändert sich nichts mehr.
+ * shortcut: die Kennung gilt 6 Stunden (Zwischenspeicher wie #33); wer später noch einmal schickt, bekommt neue Karten doppelt.
+ * -> {rows (scannerRows_), meldung}
+ */
+function scannerSeite_(req) {
+  const rid = addRid_(req);
+  const ops = Array.isArray(req.ops) ? req.ops : [];
+  if (!rid || !ops.length || ops.length > 500) throw new Error('Anfrage ohne Kennung oder ohne Karten.');
+  const prev = addRidGet_('scan-' + rid);
+  if (prev) return { rows: scannerRows_(dataStore_()), meldung: prev.meldung };
+  const cards = scannerCards_(ops); // vor der Sperre, wie beim Hinzufügen
+  const res = withLock_(function () {
+    const again = addRidGet_('scan-' + rid);
+    if (again) return { prev: again };
+    const st = dataStore_();
+    const look = lookups_(); // vor dem ersten Schreiben
+    const meldung = scannerApply_(st, ops, cards, look);
+    return { rows: scannerRows_(st), meldung: meldung };
+  }, true, function (out) { if (!out.prev) addRidPut_('scan-' + rid, { meldung: out.meldung }); });
+  return res.prev ? { rows: scannerRows_(dataStore_()), meldung: res.prev.meldung } : res;
+}
+
+/**
+ * Kartendaten der neuen Stücke von tcgdex, vor der Sperre und alle parallel: deutsch, sonst englisch (wie Hinzufügen mit
+ * englischen Daten). -> {Karten-ID: summarizeCard_ mit dataLang, setName, setDate, cm (Cardmarket), dexIds}
+ */
+function scannerCards_(ops) {
+  const ids = [];
+  ops.forEach(function (o) {
+    if (!o || o.op !== 'neu') return;
+    const id = String(o.id == null ? '' : o.id).trim();
+    if (!id) throw new Error('Eine Karte ohne ID. Nichts gespeichert.');
+    if (ids.indexOf(id) < 0) ids.push(id);
+  });
+  if (!ids.length) return {};
+  const urls = [];
+  ids.forEach(function (id) { urls.push(apiUrl_('de', 'cards/' + encodeURIComponent(id)), apiUrl_('en', 'cards/' + encodeURIComponent(id))); });
+  const res = fetchAllJson_(urls);
+  const out = {}, need = {};
+  ids.forEach(function (id, k) {
+    const de = dataOf_(res[2 * k]), en = dataOf_(res[2 * k + 1]);
+    const card = de || en;
+    if (!card) throw new Error('Die Karte ' + id + ' gibt es bei tcgdex nicht. Nichts gespeichert.');
+    const lang = de ? 'de' : 'en';
+    let cm = cardmarket_(card);
+    if (de && en) { // alte Sets haben keine deutschen Bilder, manche Karten keinen deutschen Preis
+      if (!card.image && en.image) card.image = en.image;
+      if (!cm) cm = cardmarket_(en);
+    }
+    const s = summarizeCard_(card, lang);
+    s.dataLang = lang;
+    s.setName = String((card.set || {}).name || s.setId);
+    s.cm = cm;
+    s.dexIds = dexIdsOf_(card);
+    out[id] = s;
+    need[s.setId] = { lang: lang, brief: card.set };
+  });
+  let dates = {};
+  try { dates = setReleaseDates_(need); } catch (e) { /* trägt der nächste Preislauf nach */ }
+  ids.forEach(function (id) { out[id].setDate = dates[out[id].setId] || ''; });
+  return out;
+}
+
+/** Vorgänge in der Arbeitskopie ausführen und speichern, erst nachdem alle geprüft sind. In der Sperre. -> Meldung */
+function scannerApply_(st, ops, cards, look) {
+  const uses = {};
+  ops.forEach(function (o) {
+    if (!o || ['neu', 'zuordnen', 'ohneOrdner', 'entfernen'].indexOf(o.op) < 0) {
+      throw new Error('Unbekannter Vorgang. Bitte Kartenscanner und Sheet auf dieselbe Version bringen.');
+    }
+    if (o.op === 'neu') return;
+    const i = storeFindEid_(st, o.eid);
+    if (i < 0) throw new Error(SCANNER_STALE);
+    uses[i] = (uses[i] || 0) + 1;
+    const has = ordnerOf_(st, st.rows[i]);
+    if (uses[i] > (Number(st.rows[i][COL.count]) || 0) || (o.op === 'zuordnen' && (has || !scannerOrdner_(o.ordner))) ||
+      (o.op === 'ohneOrdner' && !has)) throw new Error(SCANNER_STALE);
+  });
+  const now = new Date();
+  if (ops.some(function (o) { return scannerOrdner_(o.ordner); })) storeEnsureExtra_(st, ORDNER_COL);
+  const oc = st.headers.indexOf(ORDNER_COL, NCOL);
+  const n = { neu: 0, zuordnen: 0, ohneOrdner: 0, entfernen: 0 };
+  const proto = [];
+  ops.forEach(function (o) {
+    n[o.op]++;
+    if (o.op === 'neu') { scannerAdd_(st, o, cards[String(o.id).trim()], now); return; }
+    const i = storeFindEid_(st, o.eid);
+    if (i < 0) throw new Error(SCANNER_STALE);
+    if (o.op !== 'entfernen') { scannerMove_(st, i, o.op === 'zuordnen' ? scannerOrdner_(o.ordner) : '', oc, now); return; }
+    // ein Stück weniger, die Zeile bleibt (wie -1 in der Sammlung); bei einer Import-Zeile ins Import-Protokoll
+    const r = st.rows[i];
+    const cur = Number(r[COL.count]) || 0;
+    r[COL.count] = cur - 1;
+    r[COL.changed] = now;
+    storeTouch_(st, i);
+    const nr = importNrOf_(r[COL.origin]);
+    if (nr != null) {
+      proto.push({ nr: nr, type: 'handentfernt', eid: String(r[COL.eid]), fp: String(r[COL.fp] || ''), qty: 1,
+        data: { countBefore: cur }, status: 'erledigt', sourceId: look.info[nr] ? look.info[nr].sourceId : '' });
+    }
+  });
+  if (proto.length) appendProto_(proto);
+  // Pokédex-Nummern der neuen Karten: wie beim Hinzufügen gleich eintragen (planDex_ nimmt nur eine Karte)
+  const dex = {};
+  Object.keys(cards).forEach(function (id) {
+    const got = cards[id].dexIds, known = look.dexIds[id];
+    if (!known || known.join(' ') !== got.join(' ')) { dex[id] = got; look.dexIds[id] = got; }
+  });
+  saveStore_(st, look);
+  if (Object.keys(dex).length) {
+    try { storeDexIds_(dex); putLookups_(look); } catch (e) { /* holt der nächste Preislauf nach */ }
+  }
+  const parts = [];
+  if (n.neu) parts.push(n.neu + (n.neu === 1 ? ' Karte' : ' Karten') + ' neu');
+  if (n.zuordnen) parts.push(n.zuordnen + ' vorhandene zugeordnet');
+  if (n.ohneOrdner) parts.push(n.ohneOrdner + ' jetzt ohne Ordner');
+  if (n.entfernen) parts.push(n.entfernen + ' entfernt');
+  return 'Im Sheet: ' + parts.join(', ') + '.';
+}
+
+/** Vorgang neu: ein Stück wie Hinzufügen in der Seitenleiste, mit Ordner. s: Karte aus scannerCards_ */
+function scannerAdd_(st, o, s, now) {
+  const variant = o.variant === 'reverse' || o.variant === 'firstEdition' ? o.variant : s.baseVariant;
+  const price = priceFor_(s.cm, variant);
+  const priceDate = s.cm ? dateText_(s.cm.updated) : '';
+  const extras = {};
+  const ordner = scannerOrdner_(o.ordner);
+  if (ordner) extras[ORDNER_COL] = ordner;
+  const row = buildCardRow_(Object.assign({}, s, { price: price, priceDate: priceDate }), {
+    variant: variant, cond: condCode_(o.cond) || '', lang: o.lang, version: '', count: 1, origin: ORIGIN_HAND, fp: '',
+    extras: extras, now: now, headers: st.headers, width: st.width
+  });
+  storeAddHand_(st, row, 1, null, now, { price: price, date: priceDate });
+}
+
+/**
+ * Ein Stück der Zeile i in einen Ordner legen ('' = ohne Ordner). Hat die Zeile mehrere Stücke, wird eins abgeteilt
+ * (neue Eintrag-ID; Herkunft, Quellzeile und alles andere bleiben). Dann wie beim Bearbeiten zusammenlegen: gleicher
+ * Schlüssel, gleiche Herkunft und Quellzeile, gleicher Ordner. oc: Spalte Ordner.
+ */
+function scannerMove_(st, i, ordner, oc, now) {
+  const src = st.rows[i];
+  const count = Number(src[COL.count]) || 0;
+  let t = i;
+  if (count > 1) {
+    src[COL.count] = count - 1;
+    src[COL.changed] = now;
+    storeTouch_(st, i);
+    const copy = src.slice();
+    copy[COL.eid] = newEid_();
+    copy[COL.count] = 1;
+    copy[oc] = ordner;
+    t = storeAdd_(st, copy);
+  } else {
+    src[oc] = ordner;
+    src[COL.changed] = now;
+    storeTouch_(st, i);
+  }
+  const r = st.rows[t];
+  const key = entryKey_(r), origin = normOrigin_(r[COL.origin]), fp = String(r[COL.fp] || '');
+  for (let j = 0; j < st.rows.length; j++) {
+    if (j === t || !storeLive_(st, j)) continue;
+    const x = st.rows[j];
+    if (normOrigin_(x[COL.origin]) !== origin || String(x[COL.fp] || '') !== fp || entryKey_(x) !== key || ordnerOf_(st, x) !== ordner) continue;
+    x[COL.count] = (Number(x[COL.count]) || 0) + (Number(r[COL.count]) || 0);
+    x[COL.changed] = now;
+    storeTouch_(st, j);
+    storeRemove_(st, t);
+    return;
+  }
+}
+
+/** Menü: den Kartenscanner am PC mit diesem Sheet verbinden (Dialog mit Anleitung, Test und Verbindungscode). */
+function kartenscannerVerbinden() {
+  const gone = missingFilesText_();
+  if (gone) { alert_(gone); return; }
+  if (takenOverBy_()) { alert_(takenOverText_()); return; }
+  if (isFreshCopy_() || needsSetup_()) { alert_('Bitte zuerst Pokémon > Karten erfassen öffnen, das richtet die Tabelle ein.'); return; }
+  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(SCANNER_DIALOG).setWidth(620).setHeight(620), 'Kartenscanner verbinden');
+}
+
+/**
+ * Dialog: Adresse der Bereitstellung speichern (url null: nur den Stand zeigen), bei Bedarf ein neues Geheimnis (neu),
+ * dann die Verbindung testen. -> {url, code (Verbindungscode), ok, text}
+ */
+function scannerVerbinden(url, neu) {
+  SpreadsheetApp.getUi(); // nur aus dem Sheet heraus: Über eine Web-App wirft das
+  const props = PropertiesService.getScriptProperties();
+  let conn = scannerConn_();
+  if (url == null) {
+    return conn && conn.url ? { url: conn.url, code: conn.url + '#k=' + conn.k, ok: false, text: '' } : { url: '', code: '' };
+  }
+  url = String(url).trim();
+  if (!/^https:\/\/script\.google\.com\/(a\/[^\/\s]+\/)?macros\/s\/[\w-]+\/exec$/.test(url)) {
+    return { url: url, code: conn && conn.url ? conn.url + '#k=' + conn.k : '', ok: false,
+      text: 'Das ist keine Web-App-URL. Sie beginnt mit https://script.google.com/ und endet auf /exec.' };
+  }
+  const fresh = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  conn = { k: conn && !neu ? conn.k : fresh, url: url, ss: ss_().getId() };
+  props.setProperty(SCANNER_PROP, JSON.stringify(conn));
+  const t = scannerTest_(conn);
+  return { url: url, code: url + '#k=' + conn.k, ok: t.ok, text: t.text };
+}
+
+/** Fragt die Bereitstellung wie der PC: hallo. -> {ok, text} */
+function scannerTest_(conn) {
+  let r;
+  try {
+    r = UrlFetchApp.fetch(conn.url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      payload: JSON.stringify({ code: conn.k, aktion: 'hallo' }) });
+  } catch (e) {
+    return { ok: false, text: 'Test: Die Adresse ist nicht erreichbar (' + (e && e.message ? e.message : e) + ').' };
+  }
+  let res = null;
+  try { res = JSON.parse(r.getContentText()); } catch (e) { /* eine Google-Seite statt JSON */ }
+  if (res && res.ok) return { ok: true, text: 'Test bestanden. Jetzt den Verbindungscode im Kartenscanner am PC einfügen.' };
+  if (res && res.fehler) return { ok: false, text: 'Test: ' + res.fehler };
+  return { ok: false, text: 'Test: Die Bereitstellung antwortet nicht wie erwartet (HTTP ' + r.getResponseCode() + '). ' +
+    'Steht sie auf Ausführen als „Ich“ und Zugriff „Jeder“? Gehört die URL zu diesem Sheet und zu einer Bereitstellung ab Version 1.3.0?' };
+}
+
+const SCANNER_DIALOG = '<!DOCTYPE html><html><head><base target="_top"><style>' +
+  'body{font-family:Roboto,Arial,sans-serif;font-size:14px;line-height:1.45;margin:0 4px;color:#202124}ol{padding-left:20px;margin:6px 0}' +
+  'input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:6px;margin-top:4px}textarea{height:70px;font:12px monospace}' +
+  'button{font:inherit;padding:6px 14px;margin:8px 8px 0 0;cursor:pointer}.ok{color:#137333}.err{color:#c5221f}.hint{color:#5f6368;font-size:12px}' +
+  '#msg{margin-top:8px;min-height:20px}</style></head><body>' +
+  '<p>Der Kartenscanner am PC schreibt über eine eigene Bereitstellung in dieses Sheet. Einmal einrichten:</p><ol>' +
+  '<li>Erweiterungen &gt; Apps Script öffnen.</li>' +
+  '<li>Oben rechts Bereitstellen &gt; Neue Bereitstellung, Typ Web-App.</li>' +
+  '<li>Beschreibung „Kartenscanner“, Ausführen als: <b>Ich</b>, Zugriff: <b>Jeder</b>. Bereitstellen und den Zugriff erlauben.</li>' +
+  '<li>Die Web-App-URL (endet auf /exec) kopieren und hier einfügen:</li></ol>' +
+  '<input id="url" placeholder="https://script.google.com/macros/s/…/exec"><button id="save" onclick="save(false)">Speichern und testen</button>' +
+  '<div id="msg"></div><div id="out" hidden><p><b>Verbindungscode</b>, im Kartenscanner am PC oben einfügen. Halte ihn geheim: ' +
+  'Wer ihn hat, kann deine Sammlung ändern.</p><textarea id="code" readonly onclick="this.select()"></textarea>' +
+  '<button onclick="copy()">Kopieren</button><button onclick="ask(true)">Neuen Code erzeugen</button>' +
+  '<span id="sure" hidden>Der alte Code gilt dann nicht mehr. <button onclick="save(true)">Ja, neuer Code</button>' +
+  '<button onclick="ask(false)">Abbrechen</button></span></div>' +
+  '<p class="hint">Die Bereitstellung fürs Handy (Pokémon &gt; Web-App-Link anzeigen) bleibt, wie sie ist. Nur die für den ' +
+  'Kartenscanner steht auf „Jeder“: Ohne den Code liest und ändert darüber niemand etwas. Nach „Neue Version holen“ in der ' +
+  'neuen Tabelle wieder so verbinden.</p>' +
+  '<script>function $(i){return document.getElementById(i)}' +
+  'function ask(b){$("sure").hidden=!b}' +
+  'function show(r){$("url").value=r.url||"";$("out").hidden=!r.code;$("code").value=r.code||"";ask(false);' +
+  '$("msg").className=r.ok?"ok":"err";$("msg").textContent=r.text||"";$("save").disabled=false}' +
+  'function save(neu){$("save").disabled=true;$("msg").className="";$("msg").textContent="Speichern und testen …";' +
+  'google.script.run.withSuccessHandler(show).withFailureHandler(function(e){show({url:$("url").value,code:$("code").value,text:e.message})})' +
+  '.scannerVerbinden($("url").value,neu)}' +
+  'function copy(){$("code").select();try{document.execCommand("copy");$("msg").className="ok";$("msg").textContent="Kopiert."}catch(e){}}' +
+  'google.script.run.withSuccessHandler(show).scannerVerbinden(null,false)</script></body></html>';
 
 // ---------------------------------------------------------------------------
 // 6. Sammlung: Gruppen, -1/+1, Rückgängig, Bearbeiten, eigener Preis, Verknüpfen
@@ -4237,7 +4600,7 @@ function adjustEntry(eid, delta) {
     if (delta > 0 && !isHandOrigin_(st.rows[i0][COL.origin])) {
       const src = st.rows[i0];
       const key = entryKey_(src);
-      i = storeFindHand_(st, key, -1);
+      i = storeFindHand_(st, key, -1, ordnerOf_(st, src));
       if (i < 0) {
         const copy = src.slice();
         copy[COL.eid] = newEid_();
@@ -4404,14 +4767,15 @@ function editEntry(eid, changes, qty, cards) {
       next[COL.count] = n;
       t = storeAdd_(st, next);
     }
-    // zusammenlegen: gleicher Schlüssel, gleiche Herkunft, gleiche Quellzeile
-    if (newKey !== oldKey) {
+    // zusammenlegen: gleicher Schlüssel, gleiche Herkunft, gleiche Quellzeile, gleicher Ordner (#70)
+    const ordner = ordnerOf_(st, next);
+    if (newKey !== oldKey || ordner !== ordnerOf_(st, src)) {
       const origin = normOrigin_(next[COL.origin]);
       const fp = String(next[COL.fp] || '');
       for (let j = 0; j < st.rows.length; j++) {
         if (j === t || !storeLive_(st, j)) continue;
         const r = st.rows[j];
-        if (normOrigin_(r[COL.origin]) !== origin || String(r[COL.fp] || '') !== fp || entryKey_(r) !== newKey) continue;
+        if (normOrigin_(r[COL.origin]) !== origin || String(r[COL.fp] || '') !== fp || entryKey_(r) !== newKey || ordnerOf_(st, r) !== ordner) continue;
         r[COL.count] = (Number(r[COL.count]) || 0) + (Number(st.rows[t][COL.count]) || 0);
         r[COL.changed] = now;
         r[COL.key] = newKey;
@@ -4578,12 +4942,13 @@ function linkFreeGroup(gkey, cardId, dataLang, variant, cards) {
       let target = -1;
       for (let j = 0; j < st.rows.length; j++) {
         if (j === i || inGroup[j] || !storeLive_(st, j)) continue;
-        if (isHandOrigin_(st.rows[j][COL.origin]) && entryKey_(st.rows[j]) === r[COL.key]) { target = j; break; }
+        if (isHandOrigin_(st.rows[j][COL.origin]) && entryKey_(st.rows[j]) === r[COL.key] && ordnerOf_(st, st.rows[j]) === ordnerOf_(st, r)) { target = j; break; }
       }
       if (target < 0) {
         for (let k = 0; k < idx.length && idx[k] < i; k++) {
           const j = idx[k];
-          if (storeLive_(st, j) && isHandOrigin_(st.rows[j][COL.origin]) && st.rows[j][COL.key] === r[COL.key]) { target = j; break; }
+          if (storeLive_(st, j) && isHandOrigin_(st.rows[j][COL.origin]) && st.rows[j][COL.key] === r[COL.key] &&
+            ordnerOf_(st, st.rows[j]) === ordnerOf_(st, r)) { target = j; break; }
         }
       }
       if (target < 0) return;

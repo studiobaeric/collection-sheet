@@ -1,0 +1,833 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<title>Kartenscanner</title>
+<!-- Handy-Seite des Kartenscanners (#70): Ordnerseiten fotografieren. Der PC erkennt die Karten, geprüft wird am PC. -->
+<style>
+:root { color-scheme: dark; --bg: #121417; --box: #22262c; --fg: #eef0f2; --mut: #9aa3ad; --acc: #ffcb05; --err: #ff6b6b; --ok: #5cc97b; }
+* { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 16px/1.4 system-ui, -apple-system, sans-serif; }
+.view { display: none; padding: 16px 16px 32px; max-width: 560px; margin: 0 auto; }
+.view.on { display: block; }
+h1 { font-size: 22px; margin: 6px 0 14px; }
+h2 { font-size: 17px; margin: 18px 0 8px; }
+p, .hint { color: var(--mut); margin: 6px 0; }
+button, .btn { display: block; font: inherit; border: 0; border-radius: 12px; padding: 14px 16px; background: var(--box); color: var(--fg);
+  width: 100%; margin: 8px 0; text-align: left; text-decoration: none; cursor: pointer; }
+button small { display: block; color: var(--mut); font-size: 14px; }
+button.main { background: var(--acc); color: #111; font-weight: 600; text-align: center; }
+button:disabled { opacity: .5; }
+label { display: block; margin: 12px 0 4px; color: var(--mut); }
+input[type=text] { width: 100%; font: inherit; padding: 12px; border-radius: 10px; border: 1px solid #3a4048; background: #191c20; color: var(--fg); }
+.seg { display: flex; gap: 8px; }
+.seg button { text-align: center; margin: 0; }
+.seg button.sel { background: var(--acc); color: #111; font-weight: 600; }
+.switch { display: flex; align-items: center; gap: 12px; margin: 14px 0; }
+.switch input { width: 24px; height: 24px; flex: none; }
+.err { color: var(--err); }
+.warn { background: #3a2f12; color: #ffe08a; border-radius: 10px; padding: 10px 12px; margin: 10px 0; }
+.list button { display: flex; justify-content: space-between; gap: 8px; }
+
+/* Kamera */
+#cam { position: fixed; inset: 0; padding: 0; max-width: none; background: #000; overflow: hidden; }
+#cam.on { display: block; }
+#video, #screen, #still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
+#still { display: none; background: #000; }
+svg.ov { position: absolute; pointer-events: none; }
+svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width: 3px; vector-effect: non-scaling-stroke; }
+#ovStill polygon { fill: rgba(92, 201, 123, .15); stroke: var(--ok); }
+.bar { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 8px; padding: 8px 10px;
+  background: linear-gradient(rgba(0,0,0,.75), rgba(0,0,0,.35)); }
+#top { top: 0; padding-top: max(8px, env(safe-area-inset-top)); }
+#top .title { flex: 1; min-width: 0; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#top button { width: auto; margin: 0; padding: 8px 12px; text-align: center; }
+#res { font-size: 13px; padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,.12); white-space: nowrap; }
+#res.low { background: var(--err); color: #fff; }
+#bottom { bottom: 0; flex-direction: column; align-items: stretch; padding-bottom: max(10px, env(safe-area-inset-bottom));
+  background: linear-gradient(rgba(0,0,0,.35), rgba(0,0,0,.8)); }
+#strip { display: flex; gap: 8px; overflow-x: auto; min-height: 0; padding: 2px 0 6px; }
+.pg { position: relative; flex: none; width: 58px; height: 78px; border-radius: 6px; overflow: hidden; background: #333; border: 2px solid transparent; }
+.pg img { width: 100%; height: 100%; object-fit: cover; }
+.pg .nr { position: absolute; left: 2px; top: 1px; font-size: 12px; font-weight: 700; text-shadow: 0 0 3px #000; }
+.pg .cnt { position: absolute; right: 2px; bottom: 2px; min-width: 20px; padding: 0 4px; border-radius: 10px; background: var(--acc); color: #111; font-size: 12px; font-weight: 700; text-align: center; }
+.pg .rep { position: absolute; left: 0; right: 0; top: 30px; text-align: center; font-size: 11px; font-weight: 700; background: rgba(0,0,0,.6); }
+.pg.erkennt .cnt { background: #777; color: #fff; }
+.pg.fehler { border-color: var(--err); }
+.pg.fehler .cnt { background: var(--err); color: #fff; }
+.pg.dup { border-color: #ff9f43; }
+#controls { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+#controls > * { flex: 1; }
+#shutter { flex: none; width: 74px; height: 74px; border-radius: 50%; padding: 0; margin: 0; background: #fff; border: 5px solid rgba(255,255,255,.35);
+  background-clip: padding-box; position: relative; }
+#shutter svg { position: absolute; inset: -5px; width: 74px; height: 74px; transform: rotate(-90deg); }
+#shutter circle { fill: none; stroke: var(--acc); stroke-width: 5; stroke-dasharray: 220; stroke-dashoffset: 220; }
+#controls .small { margin: 0; padding: 10px 8px; text-align: center; font-size: 14px; background: rgba(255,255,255,.14); }
+#controls .small.sel { background: var(--acc); color: #111; font-weight: 600; }
+#target, .req { margin: 0 0 6px; padding: 8px 10px; border-radius: 10px; background: rgba(255, 203, 5, .92); color: #111; display: flex; align-items: center; gap: 8px; }
+#target span, .req span { flex: 1; }
+#target button, .req button { width: auto; margin: 0; padding: 6px 12px; background: #111; color: #fff; text-align: center; }
+#msg { position: absolute; left: 12px; right: 12px; top: 64px; padding: 10px 12px; border-radius: 10px; background: rgba(0,0,0,.8); display: none; }
+#msg.err { background: rgba(140, 20, 20, .92); color: #fff; }
+#check { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px max(16px, env(safe-area-inset-bottom)); background: rgba(0,0,0,.88); display: none; font-size: 18px; }
+#check .row { display: flex; gap: 10px; }
+#check button { text-align: center; margin: 8px 0 0; }
+#flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
+#nolive { position: absolute; left: 16px; right: 16px; top: 30%; text-align: center; display: none; }
+#blur { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); padding: 8px 14px; border-radius: 10px;
+  background: rgba(0,0,0,.75); white-space: nowrap; pointer-events: none; display: none; }
+#file { display: none; }
+
+/* Dialog über der Kamera */
+#sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; z-index: 5; }
+#sheet.on { display: flex; }
+#sheetBox { width: 100%; max-height: 92%; overflow: auto; background: var(--bg); border-radius: 16px 16px 0 0; padding: 16px 16px max(16px, env(safe-area-inset-bottom)); }
+#sheetBox img.big { width: 100%; max-height: 50vh; object-fit: contain; background: #000; border-radius: 8px; }
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.grid div { position: relative; border-radius: 8px; overflow: hidden; background: #333; border: 3px solid transparent; }
+.grid div.sel { border-color: var(--acc); }
+.grid img { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; display: block; }
+.grid span { position: absolute; left: 0; right: 0; bottom: 0; font-size: 12px; text-align: center; background: rgba(0,0,0,.65); padding: 2px; }
+</style>
+</head>
+<body>
+
+<div id="start" class="view">
+  <h1>Kartenscanner</h1>
+  <div id="startMsg"></div>
+  <div id="openRuns"></div>
+  <button class="main" onclick="show('neu')">Neuen Ordner scannen</button>
+  <button onclick="openUpdate()">Bestehenden Ordner aktualisieren</button>
+  <button onclick="startLoose()">Karten ohne Ordner scannen<small>einzelne Karten, z. B. aus einer Kiste</small></button>
+  <h2>Tipps</h2>
+  <p>Ordnerseite gerade und ganz ins Bild, mit etwas Rand. Wenn alle Karten markiert sind und das Bild eine Sekunde ruhig ist, löst der Scanner selbst aus.</p>
+  <button onclick="show('zert')">Warnung „nicht sicher“ abschalten<small>einmal das Zertifikat deines PCs installieren</small></button>
+</div>
+
+<div id="neu" class="view">
+  <h1>Neuen Ordner scannen</h1>
+  <label for="nName">Name des Ordners</label>
+  <input type="text" id="nName" maxlength="60" placeholder="z. B. Blauer Ordner" autocomplete="off">
+  <label for="nOrt">Ort (freiwillig)</label>
+  <input type="text" id="nOrt" maxlength="80" placeholder="z. B. Regal im Zimmer" autocomplete="off">
+  <label>Fächer pro Seite</label>
+  <div class="seg" id="nFaecher"></div>
+  <div class="switch"><input type="checkbox" id="nZu" checked><label for="nZu" style="margin:0">Vorhandene Karten ohne Ordner zuordnen<br><span class="hint">Karten, die schon im Sheet stehen, aber keinen Ordner haben, bekommen diesen Ordner, statt doppelt hinzuzukommen.</span></label></div>
+  <div id="nErr" class="err"></div>
+  <button class="main" onclick="startNew()">Los geht's</button>
+  <button onclick="show('start')">Zurück</button>
+</div>
+
+<div id="akt" class="view">
+  <h1>Ordner aktualisieren</h1>
+  <div id="aStep1">
+    <p>Welchen Ordner?</p>
+    <div id="aList" class="list"></div>
+  </div>
+  <div id="aStep2" style="display:none">
+    <h2 id="aName"></h2>
+    <div id="aFaecherBox" style="display:none">
+      <label>Fächer pro Seite</label>
+      <div class="seg" id="aFaecher"></div>
+    </div>
+    <label>Was fotografierst du?</label>
+    <button id="aSeiten" onclick="setMode('seiten')">Einzelne Seiten<small>nur die Seiten, die sich geändert haben. Der Scanner erkennt, welche Seite es ist.</small></button>
+    <button id="aGanz" onclick="setMode('ganz')">Ganzer Ordner<small>alle Seiten. Was nicht mehr im Ordner ist, zählt am Ende als entfernt.</small></button>
+    <div class="switch"><input type="checkbox" id="aZu" checked><label for="aZu" style="margin:0">Vorhandene Karten ohne Ordner zuordnen</label></div>
+    <div id="aErr" class="err"></div>
+    <button class="main" onclick="startUpdate()">Los geht's</button>
+  </div>
+  <button onclick="show('start')">Zurück</button>
+</div>
+
+<div id="cam" class="view">
+  <video id="video" playsinline muted autoplay></video>
+  <canvas id="screen"></canvas>
+  <svg id="ovLive" class="ov"></svg>
+  <img id="still" alt="">
+  <svg id="ovStill" class="ov"></svg>
+  <div id="flash"></div>
+  <div id="blur">Unscharf: ruhig halten oder etwas weiter weg</div>
+  <div id="nolive"><p id="noliveText"></p><button class="main" onclick="$('file').click()">Kamera-App öffnen</button></div>
+  <div id="top" class="bar">
+    <button onclick="leaveCam()" aria-label="Zurück">‹</button>
+    <div class="title" id="camTitle"></div>
+    <span id="res" title="Auflösung der Fotos"></span>
+    <button onclick="finishRun()">Fertig</button>
+  </div>
+  <div id="msg"></div>
+  <div id="bottom" class="bar">
+    <div id="reqs"></div>
+    <div id="target" style="display:none"><span id="targetText"></span><button onclick="setTarget(null)">Abbrechen</button></div>
+    <div id="strip"></div>
+    <div id="controls">
+      <button class="small" onclick="$('file').click()">Kamera-App</button>
+      <button id="shutter" onclick="shoot()" aria-label="Foto aufnehmen"><svg viewBox="0 0 74 74"><circle id="ring" cx="37" cy="37" r="35"></circle></svg></button>
+      <button class="small sel" id="autoBtn" onclick="toggleAuto()">Automatisch</button>
+    </div>
+  </div>
+  <div id="check">
+    <div id="checkText"></div>
+    <div class="row" id="checkBtns" style="display:none">
+      <button id="checkDel" onclick="checkDelete()">Löschen</button>
+      <button class="main" id="checkNext" onclick="closeCheck()">Weiter</button>
+    </div>
+  </div>
+  <input type="file" id="file" accept="image/*" capture="environment">
+</div>
+
+<div id="fertig" class="view">
+  <h1>Fertig?</h1>
+  <div id="fText"></div>
+  <div id="fGrid" class="grid"></div>
+  <button class="main" onclick="confirmFinish()">Fertig</button>
+  <button onclick="show('cam')">Weiter fotografieren</button>
+</div>
+
+<div id="done" class="view">
+  <h1>Alles beim PC</h1>
+  <p id="doneText">Prüfe die Seiten jetzt am PC und übernimm sie ins Sheet.</p>
+  <button class="main" onclick="goStart()">Zum Start</button>
+</div>
+
+<div id="zert" class="view">
+  <h1>Warnung abschalten</h1>
+  <p>Dein Handy kennt das Zertifikat deines PCs nicht und warnt deshalb. Installierst du es einmal, kommt die Warnung nicht mehr. Es gilt nur für Adressen in deinem Heimnetz, nicht für echte Webseiten.</p>
+  <h2>Android</h2>
+  <a class="btn main" href="/ca.crt" download="Kartenscanner.crt">1. Zertifikat herunterladen</a>
+  <p>2. Einstellungen öffnen und nach „Zertifikat“ suchen, dann <b>CA-Zertifikat</b> installieren (meist unter Sicherheit &gt; Weitere Einstellungen &gt; Verschlüsselung und Anmeldedaten &gt; Zertifikat installieren). Die Warnung dort mit „Trotzdem installieren“ bestätigen und die Datei <b>Kartenscanner.crt</b> wählen.</p>
+  <h2>iPhone</h2>
+  <a class="btn main" href="/ca.crt">1. In Safari Zertifikat laden</a>
+  <p>2. Einstellungen &gt; Allgemein &gt; VPN und Geräteverwaltung &gt; „Kartenscanner …“ &gt; Installieren.</p>
+  <p>3. Einstellungen &gt; Allgemein &gt; Info &gt; Zertifikatsvertrauenseinstellungen: „Kartenscanner …“ einschalten.</p>
+  <p>Danach diese Seite neu laden. Ändert sich die Adresse deines PCs, bleibt das Zertifikat gültig.</p>
+  <button onclick="show('start')">Zurück</button>
+</div>
+
+<div id="sheet" onclick="if (event.target === this) closeSheet()"><div id="sheetBox"></div></div>
+
+<script>
+'use strict';
+const KEY = new URLSearchParams(location.search).get('k') || '';
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const MIN_SIDE = 1920;       // darunter liest der Scanner kleine Nummern schlecht (#70: rot anzeigen)
+const HOLD_MS = 1000;        // so lange muss das Bild ruhig sein, bevor der Scanner selbst auslöst
+const CHECK_MS = 2000;       // so lange zeigt die Seite das Foto mit den gefundenen Karten
+const VIDEO = { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } };
+
+const st = { view: 'start', info: null, lauf: null, status: null, auto: true, target: null, thumbs: {}, stream: null,
+  busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [] };
+const live = { quads: [], prev: null, since: 0, armed: true, shotSig: null, sig: null, timer: null };
+
+// ---------------------------------------------------------------- Verbindung zum PC
+
+async function api(name, data) {
+  const r = await fetch('/api/' + name, { method: 'POST', headers: { 'X-Key': KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify(data || {}) });
+  return answer(r);
+}
+
+async function apiRaw(name, blob, params) {
+  const q = new URLSearchParams(params || {}).toString();
+  const r = await fetch('/api/' + name + (q ? '?' + q : ''), { method: 'POST', headers: { 'X-Key': KEY, 'Content-Type': 'image/jpeg' }, body: blob });
+  return answer(r);
+}
+
+async function answer(r) {
+  let res;
+  try { res = await r.json(); } catch (e) { throw new Error('Der PC antwortet nicht richtig (HTTP ' + r.status + ').'); }
+  if (!res.ok) throw new Error(res.fehler || 'Fehler am PC');
+  return res;
+}
+
+function thumb(id, size) {
+  return st.thumbs[id] && !size ? st.thumbs[id] : '/bild/' + encodeURIComponent(id) + '?k=' + encodeURIComponent(KEY) + '&b=' + (size || 240);
+}
+
+// ---------------------------------------------------------------- Start
+
+function show(v) {
+  document.querySelectorAll('.view').forEach((el) => el.classList.toggle('on', el.id === v));
+  st.view = v;
+  if (v === 'cam') startCam(); else stopCam();
+  window.scrollTo(0, 0);
+}
+
+async function goStart() {
+  st.lauf = null;
+  show('start');
+  if (!KEY) { $('startMsg').innerHTML = '<div class="warn">Bitte den QR-Code auf der Seite am PC scannen.</div>'; return; }
+  try {
+    st.info = await api('start');
+  } catch (e) {
+    $('startMsg').innerHTML = '<div class="warn">' + esc(e.message) + '</div>';
+    return;
+  }
+  $('startMsg').innerHTML = st.info.verbunden ? '' :
+    '<div class="warn">Am PC ist noch kein Sheet verbunden. Fotografieren geht trotzdem, übernehmen erst mit Verbindung.</div>';
+  $('openRuns').innerHTML = st.info.offen.length ? '<h2>Weiter scannen</h2>' + st.info.offen.map((l, i) =>
+    '<button onclick="resume(' + i + ')">' + esc(runName(l)) + '<small>' + l.seiten + ' Seiten fotografiert</small></button>').join('') + '<h2>Neu</h2>' : '';
+  faecherButtons('nFaecher', 9);
+}
+
+function runName(l) {
+  if (l.art === 'lose') return 'Karten ohne Ordner';
+  return (l.art === 'neu' ? 'Neuer Ordner „' : 'Ordner „') + l.ordner + '“' + (l.art === 'aktualisieren' ? (l.modus === 'ganz' ? ', ganzer Ordner' : ', einzelne Seiten') : '');
+}
+
+function faecherButtons(id, sel) {
+  st.faecher = sel;
+  $(id).innerHTML = (st.info ? st.info.faecher : [4, 9, 12]).map((n) => '<button class="' + (n === sel ? 'sel' : '') +
+    '" onclick="faecherButtons(\'' + id + '\',' + n + ')">' + n + '</button>').join('');
+}
+
+function resume(i) { enterRun(st.info.offen[i]); }
+
+async function startNew() {
+  $('nErr').textContent = '';
+  try {
+    enterRun(await api('lauf', { art: 'neu', name: $('nName').value, ort: $('nOrt').value, faecher: st.faecher, zuordnen: $('nZu').checked }));
+    $('nName').value = $('nOrt').value = '';
+  } catch (e) { $('nErr').textContent = e.message; }
+}
+
+function openUpdate() {
+  show('akt');
+  $('aStep1').style.display = '';
+  $('aStep2').style.display = 'none';
+  const list = st.info ? st.info.ordner.map((o) => ({ id: o.id, name: o.name, seiten: o.seiten, faecher: o.faecher, ort: o.ort })) : [];
+  (st.info ? st.info.nurSheet : []).forEach((n) => list.push({ id: n, name: n, seiten: 0, nurSheet: true }));
+  st.updList = list;
+  $('aList').innerHTML = list.length ? list.map((o, i) => '<button onclick="pickBinder(' + i + ')"><span>' + esc(o.name) +
+    '<small>' + (o.nurSheet ? 'nur im Sheet, noch keine Seiten auf diesem PC' : o.seiten + ' Seiten' + (o.ort ? ' · ' + esc(o.ort) : '')) +
+    '</small></span></button>').join('') : '<p>Noch kein Ordner. Scanne zuerst einen neuen Ordner.</p>';
+}
+
+function pickBinder(i) {
+  const o = st.updList[i];
+  st.upd = { ordner: o.id, modus: o.seiten ? 'seiten' : 'ganz', o: o };
+  $('aStep1').style.display = 'none';
+  $('aStep2').style.display = '';
+  $('aName').textContent = o.name;
+  $('aFaecherBox').style.display = o.nurSheet ? '' : 'none';
+  faecherButtons('aFaecher', o.faecher || 9);
+  $('aSeiten').disabled = !o.seiten;
+  setMode(st.upd.modus);
+}
+
+function setMode(m) {
+  st.upd.modus = m;
+  $('aSeiten').classList.toggle('main', m === 'seiten');
+  $('aGanz').classList.toggle('main', m === 'ganz');
+}
+
+async function startUpdate() {
+  $('aErr').textContent = '';
+  try {
+    enterRun(await api('lauf', { art: 'aktualisieren', ordner: st.upd.ordner, modus: st.upd.modus, faecher: st.faecher, zuordnen: $('aZu').checked }));
+  } catch (e) { $('aErr').textContent = e.message; }
+}
+
+async function startLoose() {
+  try { enterRun(await api('lauf', { art: 'lose' })); } catch (e) { alertMsg(e.message); }
+}
+
+function enterRun(l, target) {
+  st.lauf = l;
+  st.status = null;
+  st.target = target || null;
+  $('camTitle').textContent = runName(l);
+  show('cam');
+  refresh();
+}
+
+// ---------------------------------------------------------------- Kamera
+
+async function startCam() {
+  $('strip').innerHTML = '';
+  setTarget(st.target);
+  clearInterval(st.poll);
+  st.poll = setInterval(refresh, 2000);
+  if (st.stream) return;
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+    return noLive('Die Live-Kamera geht auf dieser Seite nicht, solange das Handy dem PC nicht vertraut. Fotografiere mit der Kamera-App, oder installiere das Zertifikat (Start > Warnung abschalten).');
+  }
+  try {
+    st.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: VIDEO });
+  } catch (e) {
+    return noLive('Kein Zugriff auf die Kamera (' + e.name + '). Erlaube die Kamera für diese Seite, oder fotografiere mit der Kamera-App.');
+  }
+  if (st.view !== 'cam') return stopCam();
+  $('nolive').style.display = 'none';
+  const v = $('video');
+  v.srcObject = st.stream;
+  try { await v.play(); } catch (e) { /* startet beim ersten Tippen */ }
+  paintLoop();
+  st.track = st.stream.getVideoTracks()[0];
+  try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. VIDEO mit, sonst gilt die Auflösung nicht mehr
+    const fm = st.track.getCapabilities ? st.track.getCapabilities().focusMode : null;
+    if (fm && fm.includes('continuous')) await st.track.applyConstraints(Object.assign({ advanced: [{ focusMode: 'continuous' }] }, VIDEO));
+  } catch (e) { /* dann eben der Fokus, den die Kamera von sich aus hat */ }
+  st.ic = window.ImageCapture ? new ImageCapture(st.track) : null;
+  showRes(null);
+  if (st.ic) {
+    try {
+      const cap = await st.ic.getPhotoCapabilities();
+      if (cap.imageWidth && cap.imageWidth.max) showRes([cap.imageWidth.max, cap.imageHeight.max]);
+    } catch (e) { st.ic = null; }
+  }
+  keepAwake();
+  live.since = 0;
+  live.armed = true;
+  previewLoop();
+}
+
+function stopCam() {
+  clearInterval(st.poll);
+  clearTimeout(live.timer);
+  if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
+  st.stream = null;
+  $('screen').width = 0;  // kein altes Bild, wenn die Kamera wieder aufgeht
+  $('blur').style.display = 'none';
+  if (st.lock) { st.lock.release().catch(() => {}); st.lock = null; }
+}
+
+function noLive(text) {
+  $('noliveText').textContent = text;
+  $('nolive').style.display = 'block';
+  $('res').textContent = 'Kamera-App';
+  $('res').className = '';
+}
+
+async function keepAwake() {
+  try { if (navigator.wakeLock && !st.lock) st.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* egal */ }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && st.view === 'cam') { st.lock = null; keepAwake(); refresh(); }
+});
+
+function showRes(wh) {
+  const v = $('video');
+  wh = wh || [v.videoWidth, v.videoHeight];
+  if (!wh[0]) { $('res').textContent = ''; return; }
+  const low = Math.max(wh[0], wh[1]) < MIN_SIDE;
+  $('res').textContent = Math.max(wh[0], wh[1]) + '×' + Math.min(wh[0], wh[1]);
+  $('res').className = low ? 'low' : '';
+  if (low && !st.lowShown) {
+    st.lowShown = true;
+    alertMsg('Die Live-Kamera liefert nur ' + $('res').textContent + ' Pixel. Für sichere Nummern lieber mit „Kamera-App“ fotografieren.', true);
+  }
+}
+
+/** Kamerabild selbst auf die Fläche zeichnen: Auf manchen Handys bleibt das <video> schwarz, obwohl Bilder ankommen
+ *  (die Vorschau ans PC holt sie genauso aus dem Video). Höchstens 30-mal pro Sekunde (so oft liefert die Kamera) und in
+ *  höchstens 1,5-facher Pixeldichte: Jedes Malen kostet Rechenzeit, die der Vorschau fehlt (#74) */
+function paintLoop() {
+  const gen = st.gen = (st.gen || 0) + 1;
+  const v = $('video'), c = $('screen'), g = c.getContext('2d');
+  let last = -1e9;
+  (function paint(t) {
+    if (st.gen !== gen || !st.stream) return;
+    requestAnimationFrame(paint);
+    if (!v.videoWidth || st.checking || st.shooting || document.hidden || t - last < 28) return;
+    last = t;
+    const r = Math.min(window.devicePixelRatio || 1, 1.5), W = Math.round(c.clientWidth * r), H = Math.round(c.clientHeight * r);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const k = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+    g.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
+  })(0);
+}
+
+const preview = document.createElement('canvas');
+const tiny = document.createElement('canvas');
+tiny.width = 16; tiny.height = 12;
+
+/** Vorschaubild ans PC schicken, Umrisse zeigen, bei ruhigem Bild selbst auslösen */
+async function previewLoop() {
+  clearTimeout(live.timer);
+  if (!st.stream || st.view !== 'cam') return;
+  const v = $('video');
+  if (v.videoWidth && !st.checking && !st.shooting && !document.hidden) {
+    try {
+      if (!$('res').textContent) showRes(null);
+      live.sig = signature(grab(v, 640, preview));
+      const res = await apiRaw('vorschau', jpegNow(preview, 0.6));
+      onQuads(res);
+    } catch (e) { /* die nächste Vorschau versucht es wieder */ }
+  }
+  live.timer = setTimeout(previewLoop, 150);
+}
+
+/** Videobild in eine Fläche, lange Seite höchstens maxSide (0: volle Größe) */
+function grab(v, maxSide, canvas) {
+  const w = v.videoWidth, h = v.videoHeight, k = maxSide ? Math.min(1, maxSide / Math.max(w, h)) : 1;
+  const c = canvas || document.createElement('canvas');
+  c.width = Math.round(w * k);
+  c.height = Math.round(h * k);
+  c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c;
+}
+
+function jpeg(c, quality) {
+  return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error('Kein Bild'))), 'image/jpeg', quality));
+}
+
+/** Wie jpeg, aber sofort: toBlob wartet in Chrome auf eine Pause der Seite, die das Malen des Kamerabilds kaum lässt,
+ *  und kodiert sonst erst nach 1 s. Daher kamen die Umrisse nur alle 2 s (#74). Für die kleine Vorschau */
+function jpegNow(c, quality) {
+  const s = atob(c.toDataURL('image/jpeg', quality).split(',')[1]), a = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+  return new Blob([a], { type: 'image/jpeg' });
+}
+
+/** Fingerabdruck des Bildes (16×12 Grauwerte): ändert er sich deutlich, ist eine neue Seite im Bild. Aus der kleinen
+ *  Vorschau, nicht aus dem Video: das volle Kamerabild in den Speicher zu holen bremst das Handy */
+function signature(src) {
+  const g = tiny.getContext('2d', { willReadFrequently: true });
+  g.drawImage(src, 0, 0, 16, 12);
+  const d = g.getImageData(0, 0, 16, 12).data, out = [];
+  for (let i = 0; i < d.length; i += 4) out.push((d[i] + d[i + 1] + d[i + 2]) / 3);
+  return out;
+}
+
+function sigDiff(a, b) {
+  if (!a || !b) return 255;
+  let s = 0;
+  for (let i = 0; i < a.length; i++) s += Math.abs(a[i] - b[i]);
+  return s / a.length;
+}
+
+function sameQuads(a, b, tol) {
+  if (!a || !b || a.length !== b.length) return false;
+  return a.every((q, i) => q.every((p, j) => Math.abs(p[0] - b[i][j][0]) < tol && Math.abs(p[1] - b[i][j][1]) < tol));
+}
+
+/** Antwort auf eine Vorschau: Umrisse zeigen, bei ruhigem und scharfem Bild selbst auslösen */
+function onQuads(res) {
+  const q = res.umrisse, now = Date.now();
+  live.quads = q;
+  draw($('ovLive'), $('video'), q);
+  // unscharf (die Kamera stellt noch scharf, oder zu nah dran) zählt wie ein bewegtes Bild: noch nicht auslösen
+  const blurry = q.length > 0 && res.unscharf;
+  $('blur').style.display = blurry ? 'block' : 'none';
+  if (!live.armed && sigDiff(live.sig, live.shotSig) > 14) live.armed = true; // das Bild hat sich deutlich geändert: umgeblättert
+  if (!q.length || blurry || !sameQuads(q, live.prev, 0.015)) live.since = now;
+  live.prev = q;
+  const autoOn = st.auto && live.armed && q.length && !(st.target && st.target.art === 'nah');
+  const held = autoOn ? now - live.since : 0;
+  ring(held / HOLD_MS);
+  if (autoOn && held >= HOLD_MS) shoot();
+}
+
+function ring(x) {
+  $('ring').style.strokeDashoffset = String(220 * (1 - Math.max(0, Math.min(1, x))));
+}
+
+/** Umrisse (Ecken als Anteil von Breite und Höhe) über das Bild legen, das object-fit: contain zeigt */
+function draw(svg, media, quads) {
+  const w = media.videoWidth || media.naturalWidth, h = media.videoHeight || media.naturalHeight;
+  if (!w) { svg.innerHTML = ''; return; }
+  const bw = media.clientWidth, bh = media.clientHeight, k = Math.min(bw / w, bh / h);
+  svg.style.left = (bw - w * k) / 2 + 'px';
+  svg.style.top = (bh - h * k) / 2 + 'px';
+  svg.style.width = w * k + 'px';
+  svg.style.height = h * k + 'px';
+  svg.setAttribute('viewBox', '0 0 1 1');
+  svg.setAttribute('preserveAspectRatio', 'none');
+  svg.innerHTML = quads.map((q) => '<polygon points="' + q.map((p) => p[0] + ',' + p[1]).join(' ') + '"/>').join('');
+}
+
+function toggleAuto() {
+  st.auto = !st.auto;
+  $('autoBtn').classList.toggle('sel', st.auto);
+  $('autoBtn').textContent = st.auto ? 'Automatisch' : 'Von Hand';
+  ring(0);
+}
+
+async function shoot() {
+  if (st.shooting || st.checking) return;
+  const v = $('video');
+  if (!st.stream || !v.videoWidth) { $('file').click(); return; }
+  st.shooting = true;
+  ring(0);
+  $('flash').style.opacity = '0.8';
+  setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
+  let blob;
+  try {
+    blob = st.ic ? await st.ic.takePhoto().catch(() => { st.ic = null; return jpeg(grab(v, 0), 0.92); }) : await jpeg(grab(v, 0), 0.92);
+  } catch (e) {
+    st.shooting = false;
+    alertMsg('Foto ging nicht: ' + e.message, true);
+    return;
+  }
+  live.armed = false;
+  live.shotSig = live.sig;
+  st.shooting = false;
+  send(blob);
+}
+
+$('file').addEventListener('change', () => {
+  const f = $('file').files[0];
+  $('file').value = '';
+  if (f) send(f);
+});
+
+/** Foto ans PC: zeigt es mit den gefundenen Karten, bis man weitermacht (oder nach 2 s von selbst) */
+async function send(blob) {
+  const t = st.target;
+  const url = URL.createObjectURL(blob);
+  st.checking = true;
+  st.last = { blob: blob, url: url, target: t, seite: null };
+  $('still').src = url;
+  $('still').style.display = 'block';
+  $('blur').style.display = 'none';
+  $('ovStill').innerHTML = '';
+  $('check').style.display = 'block';
+  $('bottom').style.display = 'none';
+  $('checkBtns').style.display = 'none';
+  $('checkDel').textContent = 'Löschen';
+  $('checkNext').textContent = 'Weiter';
+  $('checkText').textContent = 'Wird gesendet …';
+  const params = { lauf: st.lauf.id };
+  if (t) {
+    params.seite = t.seite;
+    if (t.art === 'nah') params.nah = t.karte;
+    if (t.id) params.anfrage = t.id;
+  }
+  st.pending++;
+  try {
+    const res = await apiRaw('foto', blob, params);
+    st.last.seite = res.seite;
+    if (!(t && t.art === 'nah')) st.thumbs[res.seite] = url;
+    createImageBitmap(blob).then((b) => { showRes([b.width, b.height]); b.close(); }).catch(() => {});
+    $('still').onload = () => draw($('ovStill'), $('still'), res.umrisse);
+    if ($('still').complete) draw($('ovStill'), $('still'), res.umrisse);
+    $('checkText').innerHTML = t && t.art === 'nah' ? 'Nahaufnahme gesendet.' :
+      '<b>Seite ' + res.nr + '</b> · ' + (res.umrisse.length === 1 ? '1 Karte' : res.umrisse.length + ' Karten') + ' gefunden' +
+      (res.umrisse.length ? '' : '<br>Keine Karte gefunden: leere Seite? Sonst löschen und noch einmal.') +
+      (res.unscharf ? '<br><span class="err">Unscharf: Die Nummern sind kaum lesbar. Lieber löschen und noch einmal.</span>' : '');
+    $('checkDel').style.display = t && t.art === 'nah' ? 'none' : '';
+    setTarget(null);
+    refresh();
+    if (res.unscharf) $('checkBtns').style.display = 'flex';  // bleibt stehen, bis man löscht oder weitermacht
+    else st.checkTimer = setTimeout(closeCheck, CHECK_MS);
+  } catch (e) {
+    $('checkText').innerHTML = '<span class="err">' + esc(e.message) + '</span>';
+    $('checkBtns').style.display = 'flex';
+    $('checkDel').style.display = '';
+    $('checkDel').textContent = 'Verwerfen';
+    $('checkNext').textContent = 'Nochmal senden';
+    st.last.failed = true;
+  } finally {
+    st.pending--;
+  }
+}
+
+// Tippen hält das Foto fest: dann Löschen oder Weiter. Und startet die Kamera, falls das Handy sie nicht selbst gestartet hat
+$('cam').addEventListener('click', (ev) => {
+  if (st.stream && $('video').paused) $('video').play().catch(() => {});
+  if (!st.checking || ev.target.closest('#check button')) return;
+  clearTimeout(st.checkTimer);
+  if (st.last && st.last.seite) $('checkBtns').style.display = 'flex';
+});
+
+function closeCheck() {
+  clearTimeout(st.checkTimer);
+  const failed = st.last && st.last.failed ? st.last.blob : null;
+  st.checking = false;
+  $('still').style.display = 'none';
+  $('ovStill').innerHTML = '';
+  $('check').style.display = 'none';
+  $('bottom').style.display = '';
+  if (failed) { st.last = null; send(failed); }
+}
+
+async function checkDelete() {
+  const id = st.last && !st.last.failed ? st.last.seite : null;
+  st.last = null;  // ein nicht gesendetes Foto wird einfach verworfen
+  live.armed = true;  // dieselbe Seite gleich noch einmal, auch von selbst, nach einer Sekunde Ruhe
+  live.since = Date.now();
+  closeCheck();
+  if (id) await del(id);
+}
+
+async function del(id) {
+  try { await api('loeschen', { seite: id }); } catch (e) { alertMsg(e.message, true); }
+  refresh();
+}
+
+function setTarget(t) {
+  st.target = t;
+  $('target').style.display = t ? 'flex' : 'none';
+  if (t) $('targetText').textContent = t.art === 'nah' ? 'Nahaufnahme: ' + t.text.replace(/^Nahaufnahme: /, '') + '. Karte groß und scharf ins Bild, dann auslösen.' : 'Jetzt: ' + t.text;
+  renderReqs();
+}
+
+function alertMsg(text, isErr) {
+  const m = $('msg');
+  if (st.view !== 'cam') { window.alert(text); return; }
+  m.textContent = text;
+  m.className = isErr ? 'err' : '';
+  m.style.display = 'block';
+  clearTimeout(st.msgTimer);
+  st.msgTimer = setTimeout(() => { m.style.display = 'none'; }, 5000);
+}
+
+window.addEventListener('resize', () => {
+  if (st.view !== 'cam') return;
+  draw($('ovLive'), $('video'), live.quads);
+});
+
+// ---------------------------------------------------------------- Stand vom PC
+
+async function refresh() {
+  if (!st.lauf || st.busy) return;
+  st.busy = true;
+  const id = st.lauf.id;
+  try {
+    const s = await api('status', { lauf: id });
+    if (!st.lauf || st.lauf.id !== id) return;  // inzwischen in einen anderen Scan gewechselt
+    st.status = s;
+    newReqs(s.anfragen.concat(s.andere || []));
+    renderStrip();
+    renderReqs();
+  } catch (e) {
+    if (st.view === 'cam') alertMsg(e.message, true);
+  } finally {
+    st.busy = false;
+  }
+}
+
+function renderStrip() {
+  const s = st.status;
+  if (!s) return;
+  const seiten = s.modus === 'seiten';
+  $('strip').innerHTML = s.seitenListe.map((p) => {
+    const cnt = p.status === 'erkennt' ? '…' : p.status === 'fehler' ? '!' : p.karten;
+    const rep = seiten && p.status !== 'erkennt' && p.status !== 'fehler' ? '<span class="rep">' + (p.ersetztNr ? 'S. ' + p.ersetztNr : 'neu') + '</span>' : '';
+    return '<div class="pg ' + p.status + (p.doppelt ? ' dup' : '') + '" onclick="pageMenu(\'' + p.id + '\')"><img src="' + esc(thumb(p.id)) +
+      '" alt=""><span class="nr">' + p.nr + '</span>' + rep + '<span class="cnt">' + cnt + '</span></div>';
+  }).join('');
+  $('strip').scrollLeft = $('strip').scrollWidth;
+}
+
+// ---------------------------------------------------------------- Anfragen vom PC (Seite neu aufnehmen, Nahaufnahme)
+
+/** In der Kamera: Anfragen dieses Scans und anderer Scans (die mit ihrem Scan) als Leiste mit „Los“ */
+function renderReqs() {
+  const s = st.status;
+  st.reqList = (s ? s.anfragen.concat(s.andere || []) : []).filter((r) => !st.target || st.target.id !== r.id);
+  $('reqs').innerHTML = st.reqList.map((r, i) => '<div class="req"><span>PC: ' + esc(r.text) + (r.lauf ? ' (' + esc(runName(r.lauf)) + ')' : '') +
+    '</span><button onclick="takeReq(' + i + ')">Los</button></div>').join('');
+}
+
+function takeReq(i) {
+  const r = st.reqList[i];
+  if (r && r.lauf) enterRun(r.lauf, r); else if (r) setTarget(r);
+}
+
+/** Neue Anfragen merken (das Handy brummt kurz) -> die neuen */
+function newReqs(list) {
+  const fresh = list.filter((r) => !st.seen[r.id]);
+  fresh.forEach((r) => { st.seen[r.id] = true; });
+  if (fresh.length && navigator.vibrate) navigator.vibrate([120, 80, 120]);
+  return fresh;
+}
+
+/** Außerhalb der Kamera (Start, nach „Fertig“) fragt das Handy selbst beim PC nach: Will der PC eine Nahaufnahme oder
+ *  eine Seite neu, geht die Kamera dafür auf. Jede Anfrage nur einmal, wer abbricht, wird nicht wieder hingeschickt. */
+const IDLE = ['start', 'fertig', 'done'];
+async function watchPc() {
+  if (!KEY || document.hidden || st.watching || IDLE.indexOf(st.view) < 0) return;
+  st.watching = true;
+  try {
+    const r = newReqs((await api('anfragen')).anfragen).pop();
+    if (r && IDLE.indexOf(st.view) >= 0) enterRun(r.lauf, r);
+  } catch (e) { /* nächster Versuch in 2 s */ } finally {
+    st.watching = false;
+  }
+}
+setInterval(watchPc, 2000);
+
+// ---------------------------------------------------------------- eine Seite antippen
+
+function pageMenu(id) {
+  const s = st.status;
+  const p = s && s.seitenListe.find((x) => x.id === id);
+  if (!p) return;
+  let html = '<img class="big" src="' + esc(thumb(id, 900)) + '" alt=""><h2>Seite ' + p.nr + '</h2>';
+  if (p.status === 'erkennt') html += '<p>Der PC erkennt die Karten noch …</p>';
+  else if (p.status === 'fehler') html += '<p class="err">' + esc(p.fehler || 'Fehler beim Erkennen') + '</p>';
+  else html += '<p>' + (p.karten === 1 ? '1 Karte' : p.karten + ' Karten') + ' erkannt.</p>';
+  if (p.doppelt) {
+    const d = s.seitenListe.find((x) => x.id === p.doppelt);
+    html += '<div class="warn">Sieht aus wie Seite ' + (d ? d.nr : '?') + '. Doppelt fotografiert? Dann diese löschen.</div>';
+  }
+  if (s.modus === 'seiten' && p.status !== 'erkennt') {
+    html += '<h2>Welche Seite im Ordner ist das?</h2><p>' + (p.ersetztNr ? 'Erkannt: Seite ' + p.ersetztNr + '. Antippen zum Ändern.' :
+      'Keine bekannte Seite erkannt: kommt als neue Seite hinten dazu.') + '</p><div class="grid">' +
+      s.gespeichert.map((g) => '<div class="' + (g.id === p.ersetzt ? 'sel' : '') + '" onclick="replaces(\'' + id + '\',\'' + g.id + '\')"><img src="' +
+        esc(thumb(g.id)) + '" alt=""><span>Seite ' + g.nr + '</span></div>').join('') +
+      '<div class="' + (p.ersetzt ? '' : 'sel') + '" onclick="replaces(\'' + id + '\',\'\')"><img alt="" src="data:image/svg+xml,' +
+      encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3 4"><text x="1.5" y="2.3" font-size="1.4" fill="#ffcb05" text-anchor="middle">+</text></svg>') +
+      '"><span>neue Seite</span></div></div>';
+  }
+  html += '<button class="main" onclick="retake(\'' + id + '\')">Neu aufnehmen</button>' +
+    '<button onclick="closeSheet(); del(\'' + id + '\')">Löschen</button><button onclick="closeSheet()">Schließen</button>';
+  $('sheetBox').innerHTML = html;
+  $('sheet').classList.add('on');
+}
+
+function closeSheet() { $('sheet').classList.remove('on'); }
+
+function retake(id) {
+  const p = st.status.seitenListe.find((x) => x.id === id);
+  closeSheet();
+  setTarget({ art: 'seite', seite: id, karte: null, id: '', text: 'Seite ' + (p ? p.nr : '') + ' neu aufnehmen' });
+}
+
+async function replaces(id, stored) {
+  try {
+    await api('ersetzt', { seite: id, ersetzt: stored || null });
+    await refresh();
+    pageMenu(id);
+  } catch (e) { alertMsg(e.message, true); }
+}
+
+// ---------------------------------------------------------------- Fertig
+
+async function finishRun() {
+  if (st.pending) { alertMsg('Einen Moment, ein Foto wird noch gesendet.'); return; }
+  await refresh();
+  const s = st.status;
+  if (!s) return;
+  const missing = s.nichtFotografiert || [];
+  if (s.modus === 'ganz' && missing.length) {
+    $('fText').innerHTML = '<p>Diese Seiten des Ordners hast du nicht fotografiert. Die Karten darauf zählen als entfernt, am PC entscheidest du, was mit ihnen passiert.</p>';
+    $('fGrid').innerHTML = missing.map((m) => '<div><img src="' + esc(thumb(m.id)) + '" alt=""><span>Seite ' + m.nr + ' · ' + m.karten + ' Karten</span></div>').join('');
+  } else {
+    $('fText').innerHTML = '<p>' + (s.seitenListe.length === 1 ? '1 Seite' : s.seitenListe.length + ' Seiten') + ' fotografiert. Am PC prüfst du sie und übernimmst sie ins Sheet.</p>';
+    $('fGrid').innerHTML = '';
+  }
+  show('fertig');
+}
+
+async function confirmFinish() {
+  try {
+    await api('fertig', { lauf: st.lauf.id });
+    show('done');
+  } catch (e) { alertMsg(e.message, true); }
+}
+
+function leaveCam() {
+  if (st.pending) { alertMsg('Einen Moment, ein Foto wird noch gesendet.'); return; }
+  goStart();
+}
+
+goStart();
+</script>
+</body>
+</html>

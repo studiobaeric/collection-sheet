@@ -13,7 +13,8 @@ const SRC = H.SRC_DIR;
 const REPO = 'studiobaeric/collection-sheet';
 const RAW = 'https://raw.githubusercontent.com/';
 const CHANNEL_URL = RAW + REPO + '/main/releases/channel.json';
-const SCOPES = ['spreadsheets', 'script.container.ui', 'script.external_request', 'script.scriptapp', 'drive']
+const SCOPES = ['spreadsheets', 'script.container.ui', 'script.external_request', 'script.scriptapp', 'drive',
+  'userinfo.email'] // userinfo.email: wer die Web-App aufruft (Kartenscanner #70)
   .map(s => 'https://www.googleapis.com/auth/' + s);
 const OLD_ID = '1OldSheetIdOldSheetIdOldSheetId0123456789';
 const TEMPLATE_ID = '1TemplateIdTemplateIdTemplateId0123456789';

@@ -1,0 +1,638 @@
+"""Tests des Kartenscanners am PC (#70): Ablauf neuer Ordner, Aktualisierung, lose Karten, Abgleich mit dem Sheet
+(plan), Sprache, Zertifikate, Verbindung zum Sheet und Webserver. Die Erkennung ist hier gestellt (FakeRecognizer),
+das Sheet ein Modell im Speicher (FakeSheet), das die Vorgänge so ausführt wie Code.gs (scannerApi_)."""
+import http.client
+import json
+import os
+import ssl
+import sys
+
+import cv2
+import numpy as np
+import pytest
+import requests
+from cryptography import x509
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+from scanner import app, plan, tabelle, vision, web, zert  # noqa: E402
+
+CODE = 'https://script.google.com/macros/s/AKfyc-test_1/exec#k=0123456789abcdef0123'
+
+
+def card(i, name=None, set_id='sv1'):
+    return {'id': '%s-%d' % (set_id, i), 'name': name or 'Karte %d' % i, 'localId': str(i), 'setId': set_id,
+            'setName': 'Karmesin', 'official': 198, 'image': 'https://assets.tcgdex.net/en/sv/%s/%d' % (set_id, i)}
+
+
+def row(eid, i, count=1, ordner='', variant='base', cond='', lang='DE'):
+    return {'eid': eid, 'id': 'sv1-%d' % i, 'name': 'Karte %d' % i, 'variant': variant, 'cond': cond, 'lang': lang,
+            'version': '', 'count': count, 'ordner': ordner}
+
+
+class FakeSheet:
+    """Das Sheet im Speicher. Ein Stück, das den Ordner wechselt, wandert in die Zeile mit gleichen Angaben."""
+
+    def __init__(self, rows=()):
+        self.rows = [dict(r) for r in rows]
+        self.n = 100
+        self.rids = set()
+        self.calls = []
+
+    def __call__(self, code):  # als connect für den Scanner
+        tabelle.parse(code)
+        return self
+
+    def call(self, aktion, timeout=120, **d):
+        self.calls.append((aktion, d))
+        if aktion == 'hallo':
+            return {'ok': True, 'tabelle': 'Testsammlung'}
+        if aktion == 'bestand':
+            return {'ok': True, 'rows': self.bestand()}
+        assert aktion == 'seite'
+        if d['rid'] not in self.rids:
+            self.rids.add(d['rid'])
+            for op in d['ops']:
+                self.apply(op)
+        return {'ok': True, 'rows': self.bestand(), 'meldung': '%d Änderungen' % len(d['ops'])}
+
+    def bestand(self):
+        return [dict(r) for r in self.rows if r['count'] > 0]
+
+    def _put(self, like, ordner):
+        key = ('id', 'variant', 'cond', 'lang', 'version')
+        for r in self.rows:
+            if all(r[k] == like[k] for k in key) and r['ordner'] == ordner:
+                r['count'] += 1
+                return
+        self.n += 1
+        self.rows.append(dict(like, eid='e%d' % self.n, count=1, ordner=ordner))
+
+    def apply(self, op):
+        if op['op'] == 'neu':
+            i = int(op['id'].split('-')[1])
+            return self._put(dict(row('', i), variant=op['variant'], cond=op['cond'], lang=op['lang'], id=op['id']),
+                             op['ordner'])
+        r = next(r for r in self.rows if r['eid'] == op['eid'])
+        assert r['count'] > 0, op
+        r['count'] -= 1
+        if op['op'] == 'zuordnen':
+            assert not r['ordner']
+            self._put(r, op['ordner'])
+        elif op['op'] == 'ohneOrdner':
+            self._put(r, '')
+
+    def count(self, i, ordner=None):
+        return sum(r['count'] for r in self.rows if r['id'] == 'sv1-%d' % i and (ordner is None or r['ordner'] == ordner))
+
+
+class FakeRecognizer:
+    """Statt Bildvergleich: je Foto die nächste Kartenliste aus `pages` (Liste von Listen von Kartennummern).
+    Mit quads (von Hand gezogene Rechtecke, Pixel) gehört die n-te Karte zum n-ten Rechteck."""
+
+    def __init__(self):
+        self.pages = []
+
+    def __call__(self, img, whole, quads=None):
+        ids = self.pages.pop(0)
+        h, w = img.shape[:2]
+        out = []
+        for n, i in enumerate(ids):
+            x = (n % 3) / 3
+            quad = ([[x, 0], [x + 0.3, 0], [x + 0.3, 0.3], [x, 0.3]] if quads is None
+                    else (np.float64(quads[n]) / [w, h]).round(4).tolist())
+            out.append({'crop': '', 'quad': quad, 'number': '%d/198' % i,
+                        'candidates': [dict(card(i), score=0.9, numberMatch=True),
+                                       dict(card(i, set_id='sv2'), score=0.8, numberMatch=False)], 'lang': 'DE'})
+        return out
+
+
+JPEG = cv2.imencode('.jpg', np.full((120, 90, 3), 128, np.uint8))[1].tobytes()
+
+
+def run_jobs(s):
+    """Erkennung und Versand ohne Hintergrund-Fäden, in Reihenfolge"""
+    while not (s.todo.empty() and s.send.empty()):
+        while not s.todo.empty():
+            s._recognize_job(*s.todo.get())
+        while not s.send.empty():
+            s._send_job(*s.send.get())
+
+
+@pytest.fixture
+def setup(tmp_path):
+    sheet = FakeSheet()
+    rec = FakeRecognizer()
+    s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
+    s.set_code(CODE)
+    return s, sheet, rec
+
+
+def shoot(s, rec, lauf, *pages):
+    """Seiten fotografieren und erkennen -> Seiten-IDs"""
+    out = []
+    for ids in pages:
+        rec.pages.append(list(ids))
+        out.append(s.photo(lauf, JPEG)['seite'])
+    run_jobs(s)
+    return out
+
+
+def new_binder(s, rec, name, *pages, zuordnen=True):
+    lauf = s.new_lauf('neu', name=name, ort='Regal', faecher=9, zuordnen=zuordnen)['id']
+    ids = shoot(s, rec, lauf, *pages)
+    for p in ids:
+        s.accept(p)
+    run_jobs(s)
+    s.finish(lauf)
+    s.close_simple(lauf)
+    return lauf, ids
+
+
+# ----------------------------------------------------------------------
+# plan
+# ----------------------------------------------------------------------
+
+def test_match_needs_two_shared_cards_and_skips_taken_pages():
+    stored = [('a', [1, 2, 3, 4]), ('b', [5, 6, 7, 8]), ('c', [9])]
+    assert plan.match([1, 2, 30, 40], stored) == 'a'
+    assert plan.match([1, 50, 60], stored) is None          # eine gleiche Karte reicht bei großen Seiten nicht
+    assert plan.match([9, 70], stored) == 'c'                # bei kleinen Seiten schon
+    assert plan.match([5, 6, 1, 2, 3], stored) == 'a'        # die meisten gleichen
+    assert plan.match([5, 6, 1, 2, 3], stored, taken={'a'}) == 'b'
+
+
+def test_plan_page_assigns_copies_without_binder_first():
+    bestand = [row('e1', 1, 2), row('e2', 2, 1, ordner='Alt'), row('e3', 3, 1, cond='NM'), row('e4', 3, 1, lang='EN')]
+    page = {'karten': [{'kandidaten': [card(1)]}, {'kandidaten': [card(1)]}, {'kandidaten': [card(1)]},
+                       {'kandidaten': [card(2)]}, {'kandidaten': [card(3)], 'exemplar': 'e4'},
+                       {'kandidaten': [card(4)], 'weg': True}]}
+    ops, infos = plan.plan_page(page, 'Neu', bestand, True)
+    assert [o['op'] for o in ops] == ['zuordnen', 'zuordnen', 'neu', 'neu', 'zuordnen']
+    assert ops[0]['eid'] == ops[1]['eid'] == 'e1'            # zwei Stücke derselben Zeile
+    assert ops[3]['id'] == 'sv1-2'                           # Karte 2 liegt schon in einem anderen Ordner
+    assert ops[4]['eid'] == 'e4' and len(infos[4]['auswahl']) == 2   # zwei verschiedene passen: der Nutzer wählt
+    assert infos[5] == {'aktion': 'weg'}
+    assert [o['op'] for o in plan.plan_page(page, 'Neu', bestand, False)[0]] == ['neu'] * 5
+    assert plan.plan_page(page, 'Neu', bestand, True, reserved=['e1', 'e1'])[0][0]['op'] == 'neu'
+
+
+def test_plan_update_counts_moved_cards_as_present():
+    bestand = [row('e1', 1, 1, 'B'), row('e2', 2, 2, 'B'), row('e3', 3, 1, 'B'), row('e4', 4, 1)]
+    pages = [{'id': 'p1', 'karten': [{'kandidaten': [card(2)]}, {'kandidaten': [card(1)]}]},   # 1 und 2 vertauscht
+             {'id': 'p2', 'karten': [{'kandidaten': [card(4)]}, {'kandidaten': [card(5)]}]}]
+    ops, infos, missing = plan.plan_update('B', [['sv1-2']], pages, bestand, True)
+    assert infos[('p1', 0)] == {'aktion': 'vorhanden'} and infos[('p1', 1)] == {'aktion': 'vorhanden'}
+    assert [(o['op'], o.get('eid'), o.get('id')) for o in ops] == [('zuordnen', 'e4', None), ('neu', None, 'sv1-5')]
+    assert missing == ['e3']                                 # Karte 3 ist auf keiner Seite mehr
+    assert plan.missing_ops(['e3', 'e2'], 'behalten', {'1': 'entfernen'}) == [
+        {'op': 'ohneOrdner', 'eid': 'e3'}, {'op': 'entfernen', 'eid': 'e2'}]
+
+
+# ----------------------------------------------------------------------
+# Sprache
+# ----------------------------------------------------------------------
+
+@pytest.mark.parametrize('text, lang', [
+    ('Wirf eine Münze. Bei Kopf ... Schwäche Resistenz Rückzug', 'DE'),
+    ('Ruckxug Schwache Gegners aktives Pokemon', 'DE'),             # verlesen
+    ('Flip a coin. If heads, ... Weakness Resistance Retreat', 'EN'),
+    ('Lancez une pièce. Faiblesse Résistance Retraite', 'FR'),
+    ('コインを1回投げオモテなら 弱点 抵抗力 にげる', 'JP'),
+    ('弱点 抵抗力 撤退 这只宝可梦 对手', 'ZH'),
+    ('약점 저항력 후퇴 코인을 1번 던져서', 'KO'),
+    ('120 HP', ''),
+])
+def test_guess_lang(text, lang):
+    assert vision.guess_lang(text) == lang
+
+
+# ----------------------------------------------------------------------
+# Abläufe
+# ----------------------------------------------------------------------
+
+def test_new_binder_assigns_cards_and_keeps_the_page_order(setup):
+    s, sheet, rec = setup
+    sheet.rows = [row('e1', 1, 1, variant='reverse'), row('e2', 2, 1, ordner='Andere')]
+    s.refresh()
+    lauf = s.new_lauf('neu', name='  Mein   Ordner ', ort='Regal oben', faecher=9)
+    assert lauf['ordner'] == 'Mein Ordner'
+    with pytest.raises(app.Fehler):
+        s.new_lauf('neu', name='mein ordner')               # Namen sind eindeutig
+    with pytest.raises(app.Fehler):
+        s.new_lauf('neu', name='andere')                     # auch gegen Ordner, die nur im Sheet stehen
+    p1, p2 = shoot(s, rec, lauf['id'], [1, 2, 3], [3, 4])
+    detail = s.page_detail(p1)
+    assert [k['info']['aktion'] for k in detail['karten']] == ['zuordnen', 'neu', 'neu']
+    assert detail['karten'][0]['info']['exemplar']['variant'] == 'reverse'
+    s.change_card(p1, 2, {'weg': True})
+    s.change_card(p2, 1, {'wahl': 1, 'variante': 'reverse', 'zustand': 'NM', 'sprache': 'EN'})
+    s.accept(p2)                                             # die zweite Seite zuerst
+    s.accept(p1)
+    run_jobs(s)
+    assert s.ab.seiten[p1]['status'] == s.ab.seiten[p2]['status'] == 'uebernommen'
+    assert sheet.count(1, 'Mein Ordner') == 1 and sheet.count(1) == 1       # zugeordnet, nicht neu
+    assert sheet.count(2, 'Mein Ordner') == 1 and sheet.count(2, 'Andere') == 1
+    assert sheet.count(3, 'Mein Ordner') == 1                               # Karte 3 auf Seite 1 weggelassen
+    assert [r for r in sheet.rows if r['id'] == 'sv2-4'][0]['cond'] == 'NM'
+    binder = s.ab.ordner[s.ab.laeufe[lauf['id']]['ordner']]
+    assert binder['seiten'] == [p1, p2] and binder['ort'] == 'Regal oben'
+    with pytest.raises(app.Fehler):
+        s.photo(lauf['id'], JPEG, seite=p1)                 # schon im Sheet: nicht neu aufnehmen
+    s.close_simple(lauf['id'])
+    assert s.pc_state()['laeufe'] == []
+
+
+def test_sending_twice_does_not_add_twice(setup):
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='A')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    s.accept(p)
+    real = sheet.call
+
+    def lost_answer(aktion, **d):  # das Sheet schreibt, die Antwort kommt nicht an
+        res = real(aktion, **d)
+        if aktion == 'seite':
+            raise tabelle.Fehler('Das Sheet ist nicht erreichbar (ReadTimeout).')
+        return res
+    sheet.call = lost_answer
+    run_jobs(s)
+    assert s.ab.seiten[p]['status'] == 'fehler'
+    sheet.call = real
+    s.accept(p)
+    run_jobs(s)
+    assert s.ab.seiten[p]['status'] == 'uebernommen' and sheet.count(1) == 1 and sheet.count(2) == 1
+
+
+def test_update_single_pages_finds_the_page_and_lists_missing_cards(setup):
+    s, sheet, rec = setup
+    lauf, (p1, p2) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6])
+    assert sheet.count(5, 'B') == 1
+    up = s.new_lauf('aktualisieren', ordner=s.ab.laeufe[lauf]['ordner'], modus='seiten')
+    assert up['modus'] == 'seiten'
+    (n1,) = shoot(s, rec, up['id'], [4, 6, 7])              # Seite 2: Karte 5 raus, Karte 7 neu
+    status = s.lauf_status(up['id'])
+    assert status['seitenListe'][0]['ersetztNr'] == 2 and status['nichtFotografiert'] == []
+    s.accept(n1)
+    assert s.ab.seiten[n1]['status'] == 'geprueft' and sheet.count(7) == 0   # erst beim Abschluss ins Sheet
+    closing = s.closing(up['id'])
+    assert [c['karte']['id'] for c in closing['neu']] == ['sv1-7']
+    assert [f['id'] for f in closing['fehlend']] == ['sv1-5']
+    s.close(up['id'], 'behalten')
+    run_jobs(s)
+    assert sheet.count(5, '') == 1 and sheet.count(5, 'B') == 0 and sheet.count(7, 'B') == 1
+    binder = s.ab.ordner[s.ab.laeufe[lauf]['ordner']]
+    assert binder['seiten'] == [p1, n1]
+    assert s.ab.laeufe[up['id']]['status'] == 'abgeschlossen'
+
+
+def test_update_whole_binder_moves_cards_between_pages(setup):
+    s, sheet, rec = setup
+    lauf, _ = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6])
+    up = s.new_lauf('aktualisieren', ordner=s.ab.laeufe[lauf]['ordner'], modus='ganz')
+    (n1,) = shoot(s, rec, up['id'], [1, 2, 4, 5])
+    status = s.lauf_status(up['id'])
+    assert [m['nr'] for m in status['nichtFotografiert']] == [2]    # Seite 2 fehlt noch
+    (n2,) = shoot(s, rec, up['id'], [3, 6, 6])
+    s.accept(n1)
+    with pytest.raises(app.Fehler):
+        s.close(up['id'])                                    # Seite 2 ist noch nicht geprüft
+    s.accept(n2)
+    closing = s.closing(up['id'])
+    assert [c['karte']['id'] for c in closing['neu']] == ['sv1-6'] and closing['fehlend'] == []
+    s.close(up['id'], 'entfernen')
+    run_jobs(s)
+    assert sheet.count(6, 'B') == 2 and sheet.count(4, 'B') == 1
+    assert s.ab.ordner[s.ab.laeufe[lauf]['ordner']]['seiten'] == [n1, n2]
+
+
+def test_update_whole_binder_removes_what_is_not_photographed(setup):
+    s, sheet, rec = setup
+    lauf, _ = new_binder(s, rec, 'B', [1, 2], [3, 4])
+    up = s.new_lauf('aktualisieren', ordner=s.ab.laeufe[lauf]['ordner'], modus='ganz')
+    (n1,) = shoot(s, rec, up['id'], [1, 2])
+    s.accept(n1)
+    closing = s.closing(up['id'])
+    missing = [f['id'] for f in closing['fehlend']]
+    assert missing == ['sv1-3', 'sv1-4']
+    s.close(up['id'], 'behalten', {str(missing.index('sv1-4')): 'entfernen'})
+    run_jobs(s)
+    assert sheet.count(3, '') == 1 and sheet.count(4) == 0
+
+
+def test_binder_only_in_the_sheet_can_be_updated(setup):
+    s, sheet, rec = setup
+    sheet.rows = [row('e1', 1, 1, 'Vom alten PC'), row('e2', 2, 1, 'Vom alten PC')]
+    s.refresh()
+    info = s.start_info()
+    assert info['nurSheet'] == ['Vom alten PC']
+    up = s.new_lauf('aktualisieren', ordner='Vom alten PC', modus='seiten', faecher=4)
+    assert up['modus'] == 'ganz'                             # ohne gespeicherte Seiten nur der ganze Ordner
+    (n1,) = shoot(s, rec, up['id'], [1, 3])
+    s.accept(n1)
+    s.close(up['id'])
+    run_jobs(s)
+    assert sheet.count(2, '') == 1 and sheet.count(3, 'Vom alten PC') == 1
+    assert s.start_info()['nurSheet'] == []
+
+
+def test_loose_cards_and_retake_and_close_up(setup):
+    s, sheet, rec = setup
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    req = s.ask_phone(p, 1)
+    assert s.lauf_status(lauf)['anfragen'][0]['text'] == 'Nahaufnahme: Karte 2 von Seite 1'
+    rec.pages.append([9])
+    s.photo(lauf, JPEG, seite=p, nah=1, anfrage=req['id'])
+    run_jobs(s)
+    assert s.lauf_status(lauf)['anfragen'] == []
+    karten = s.page_detail(p)['karten']
+    assert karten[1]['gewaehlt']['id'] == 'sv1-9' and karten[1]['quad'] == [[1 / 3, 0], [1 / 3 + 0.3, 0], [1 / 3 + 0.3, 0.3], [1 / 3, 0.3]]
+    rec.pages.append([1, 3])
+    v = s.ab.seiten[p]['foto']
+    s.photo(lauf, JPEG, seite=p)                             # Seite neu aufnehmen
+    assert s.ab.seiten[p]['foto'] == v + 1 and not os.path.exists(s.ab.foto(p))   # bis zur Erkennung das neue Rohfoto
+    run_jobs(s)
+    assert s.ab.seiten[p]['foto'] == v + 2
+    assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-1', 'sv1-3']
+    msg = s.change_card(p, 1, {'nummer': '3/198'})['meldung']
+    assert 'Karte 3' in msg
+    with pytest.raises(app.Fehler):
+        s.change_card(p, 1, {'nummer': '77'})
+    s.accept(p)
+    run_jobs(s)
+    assert sheet.count(1, '') == 1 and sheet.count(3, '') == 1
+
+
+def test_phone_sees_requests_from_every_scan(setup):
+    s, sheet, rec = setup
+    a = s.new_lauf('lose')['id']
+    b = s.new_lauf('neu', name='B')['id']
+    (p,) = shoot(s, rec, a, [1, 2])
+    s.finish(a)                                              # Handy hat „Fertig“ gedrückt
+    assert s.phone_requests() == {'anfragen': []}
+    req = s.ask_phone(p, 1)
+    assert s.ab.laeufe[a]['fertig'] is False
+    (r,) = s.phone_requests()['anfragen']                    # das Handy öffnet dafür die Kamera in diesem Scan
+    assert r['id'] == req['id'] and r['lauf']['id'] == a and r['lauf']['art'] == 'lose'
+    assert [x['id'] for x in s.lauf_status(b)['andere']] == [req['id']] and s.lauf_status(a)['andere'] == []
+    with pytest.raises(app.Fehler):
+        s.ask_phone(p, 2)                                    # Karte 3 gibt es nicht
+    with pytest.raises(app.Fehler, match='nicht mehr'):
+        s.photo(a, JPEG, seite=p, nah=1, anfrage='a-alt')     # Nahaufnahme ohne gültige Anfrage
+
+
+def test_rectangles_can_be_moved_added_and_deleted(setup):
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='R')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2, 3])
+    s.change_card(p, 1, {'variante': 'reverse', 'zustand': 'NM'})
+    quad = [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]]
+    rec.pages.append([7])
+    assert s.set_quad(p, 1, quad) == {'i': 1}               # verschoben: neu erkannt, Variante und Zustand bleiben
+    k = s.page_detail(p)['karten'][1]
+    assert k['gewaehlt']['id'] == 'sv1-7' and (k['variante'], k['zustand']) == ('reverse', 'NM') and k['quad'] == quad
+    rec.pages.append([8])
+    assert s.set_quad(p, None, [[0, 0.5], [0.3, 0.5], [0.3, 0.9], [0, 0.9]]) == {'i': 3}   # neu aufgezogen
+    with pytest.raises(app.Fehler, match='zu klein'):
+        s.set_quad(p, None, [[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]])
+    req = s.ask_phone(p, 3)
+    s.delete_card(p, 0)                                      # z. B. eine Spiegelung
+    assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-7', 'sv1-3', 'sv1-8']
+    with pytest.raises(app.Fehler, match='nicht mehr'):     # die Nahaufnahme zielte auf eine verschobene Stelle
+        s.photo(lauf, JPEG, seite=p, nah=3, anfrage=req['id'])
+    with pytest.raises(app.Fehler):
+        s.delete_card(p, 3)
+    s.accept(p)
+    run_jobs(s)
+    assert [sheet.count(i) for i in (1, 2, 3, 7, 8)] == [0, 0, 1, 1, 1]
+    assert [r['variant'] for r in sheet.rows if r['id'] == 'sv1-7'] == ['reverse']
+    with pytest.raises(app.Fehler):
+        s.delete_card(p, 0)                                  # schon im Sheet
+
+
+def test_cards_move_in_the_grid(setup):
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='G')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2, 3])
+    s.change_card(p, 0, {'zustand': 'NM'})
+    s.accept(p)
+    with pytest.raises(app.Fehler):
+        s.set_slots(p, [0, 1, 2])                            # schon im Sheet
+    (p,) = shoot(s, rec, lauf, [1, 2, 3])
+    s.set_slots(p, [2, 4, 0])                                # Karte 1 ins dritte Fach, Karte 2 ins fünfte
+    assert [k['fach'] for k in s.page_detail(p)['karten']] == [2, 4, 0]
+    for bad in ([0, 0, 1], [0, 1], [0, 1, -1], [0, 1, app.MAX_FACH]):
+        with pytest.raises(app.Fehler):
+            s.set_slots(p, bad)
+    rec.pages.append([7])
+    s.set_quad(p, 0, [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]])
+    assert s.page_detail(p)['karten'][0]['fach'] == 2       # neu erkannt: bleibt in seinem Fach
+    req = s.ask_phone(p, 1)
+    rec.pages.append([9])
+    s.photo(lauf, JPEG, seite=p, nah=1, anfrage=req['id'])
+    run_jobs(s)
+    assert s.page_detail(p)['karten'][1]['fach'] == 4       # Nahaufnahme: bleibt in ihrem Fach
+    s.accept(p)
+    run_jobs(s)
+    assert [sheet.count(i, 'G') for i in (7, 9, 3)] == [1, 1, 2]   # verschobene Karten kommen alle ins Sheet
+
+
+def test_duplicate_photo_and_deleted_page(setup):
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='D')['id']
+    a, b, c = shoot(s, rec, lauf, [1, 2, 3], [1, 2, 3], [4])
+    assert s.ab.seiten[b]['doppelt'] == a
+    s.delete_page(b)
+    assert [p['nr'] for p in s.lauf_status(lauf)['seitenListe']] == [1, 2]
+    assert s.ab.seiten[c]['nr'] == 2
+
+
+def test_blurry_preview_and_photo_are_flagged(setup, monkeypatch):
+    """#74: Der PC misst die Schärfe der Karten. Unscharfe Vorschau: Das Handy löst nicht selbst aus. Unscharfes Foto:
+    Hinweis am Handy und am PC. Die Schwellen kommen von echten Fotos, die Testkarten haben viel weniger Schrift."""
+    from test_scanner import NUMBERS, binder_page, card_image
+    s, sheet, rec = setup
+    monkeypatch.setattr(app, 'SHARP_PHOTO', 3.0)
+    monkeypatch.setattr(app, 'SHARP_PREVIEW', 1.5)
+    page = binder_page([card_image(i, NUMBERS[i]) for i in range(9)])[0]
+    blurry = cv2.GaussianBlur(page, (0, 0), 6)
+
+    def jpg(img):
+        return cv2.imencode('.jpg', img)[1].tobytes()
+    sharp, blur = s.preview(jpg(app.shrink(page, 640))), s.preview(jpg(app.shrink(blurry, 640)))
+    assert len(sharp['umrisse']) == len(blur['umrisse']) == 9
+    assert not sharp['unscharf'] and blur['unscharf'] and blur['schaerfe'] < sharp['schaerfe']
+    assert s.preview(JPEG) == {'umrisse': [], 'schaerfe': None, 'unscharf': False}   # ohne Karte nichts zu messen
+    lauf = s.new_lauf('lose')['id']
+    rec.pages += [[1], [2]]
+    a, b = s.photo(lauf, jpg(page)), s.photo(lauf, jpg(blurry))
+    assert not a['unscharf'] and b['unscharf']
+    run_jobs(s)
+    assert s.page_detail(b['seite'])['unscharf'] and not s.page_detail(a['seite'])['unscharf']
+    rec.pages.append([3])
+    s.photo(lauf, jpg(page), seite=b['seite'])                                    # neu aufgenommen, jetzt scharf
+    assert not s.page_detail(b['seite'])['unscharf']
+
+
+def test_restart_continues_recognition_and_sending(tmp_path):
+    sheet, rec = FakeSheet(), FakeRecognizer()
+    s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
+    s.set_code(CODE)
+    lauf = s.new_lauf('neu', name='R')['id']
+    rec.pages.append([1])
+    p = s.photo(lauf, JPEG)['seite']
+    s2 = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)   # Neustart vor der Erkennung
+    run_jobs(s2)
+    assert s2.ab.seiten[p]['status'] == 'bereit' and s2.tab is not None
+    s2.accept(p)
+    s3 = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)   # Neustart vor dem Versand
+    run_jobs(s3)
+    assert s3.ab.seiten[p]['status'] == 'uebernommen' and sheet.count(1, 'R') == 1
+
+
+# ----------------------------------------------------------------------
+# Sheet-Verbindung
+# ----------------------------------------------------------------------
+
+class Resp:
+    def __init__(self, data, status=200):
+        self.data, self.status_code = data, status
+
+    def json(self):
+        if isinstance(self.data, str):
+            raise ValueError('kein JSON')
+        return self.data
+
+
+def test_tabelle_code_and_answers():
+    assert tabelle.parse(' ' + CODE + ' ') == (CODE.split('#')[0], CODE.split('=')[1])
+    for bad in ('', 'https://example.com/exec#k=0123456789abcdef', CODE.split('#')[0], CODE[:-10]):
+        with pytest.raises(tabelle.Fehler):
+            tabelle.parse(bad)
+    sent = []
+    t = tabelle.Tabelle(CODE, post=lambda url, json, timeout: sent.append(json) or Resp({'ok': True, 'rows': []}))
+    assert t.call('bestand') == {'ok': True, 'rows': []}
+    assert sent == [{'aktion': 'bestand', 'code': '0123456789abcdef0123'}]
+    t.post = lambda *a, **k: Resp({'ok': False, 'fehler': 'Falscher Code'})
+    with pytest.raises(tabelle.Fehler, match='Falscher Code'):
+        t.call('hallo')
+    t.post = lambda *a, **k: Resp('<html>Anmelden</html>')
+    with pytest.raises(tabelle.Fehler, match='Jeder'):
+        t.call('hallo')
+
+    def down(*a, **k):
+        raise requests.ConnectionError('weg')
+    t.post = down
+    with pytest.raises(tabelle.Fehler, match='nicht erreichbar'):
+        t.call('hallo')
+
+
+# ----------------------------------------------------------------------
+# Zertifikate und Webserver
+# ----------------------------------------------------------------------
+
+def test_certificates_are_kept_and_renewed_for_a_new_address(tmp_path):
+    folder = str(tmp_path / 'z')
+    p = zert.ensure(folder, ['192.168.1.20'])
+    ca = x509.load_pem_x509_certificate(open(p['ca'], 'rb').read())
+    nc = ca.extensions.get_extension_for_class(x509.NameConstraints)
+    assert nc.critical and x509.DNSName('kartenscanner.invalid') in nc.value.permitted_subtrees
+    first = open(p['cert'], 'rb').read()
+    zert.ensure(folder, ['192.168.1.20'])
+    assert open(p['cert'], 'rb').read() == first             # nichts geändert: dasselbe Zertifikat
+    zert.ensure(folder, ['192.168.1.33'])
+    cert = x509.load_pem_x509_certificate(open(p['cert'], 'rb').read())
+    assert open(p['cert'], 'rb').read() != first and cert.issuer == ca.subject
+    sans = cert.extensions.get_extension_for_class(x509.SubjectAlternativeName).value
+    assert [str(ip) for ip in sans.get_values_for_type(x509.IPAddress)] == ['192.168.1.33']
+    assert zert.ca_der(folder)[:1] == b'\x30'
+    assert all(ip != '127.0.0.1' for ip in zert.local_ips()) or zert.local_ips() == ['127.0.0.1']
+
+
+@pytest.fixture
+def served(setup, tmp_path):
+    s, sheet, rec = setup
+    srv = web.serve(s, str(tmp_path), pc_port=0, phone_port=0, ips=['127.0.0.1'])
+    yield s, sheet, rec, srv
+    for x in srv['server']:
+        x.shutdown()
+        x.server_close()
+
+
+def phone(srv, tmp_path, method, path, body=None, key=None, headers=None):
+    ctx = ssl.create_default_context(cafile=os.path.join(str(tmp_path), 'scanner', 'zertifikat', 'ca.crt'))
+    port = srv['server'][1].server_address[1]
+    conn = http.client.HTTPSConnection('127.0.0.1', port, context=ctx, timeout=10)  # prüft Kette und Adresse
+    h = dict(headers or {})
+    if key:
+        h['X-Key'] = key
+    conn.request(method, path, body=body, headers=h)
+    r = conn.getresponse()
+    data = r.read()
+    conn.close()
+    return r.status, data
+
+
+def pc(srv, method, path, body=None, host=None, header=True):
+    port = srv['port']
+    conn = http.client.HTTPConnection('127.0.0.1', port, timeout=10)
+    h = {'Host': host or '127.0.0.1:%d' % port}
+    if header:
+        h['X-Kartenscanner'] = '1'
+    conn.request(method, path, body=json.dumps(body or {}) if method == 'POST' else None, headers=h)
+    r = conn.getresponse()
+    data = r.read()
+    conn.close()
+    return r.status, data
+
+
+def test_phone_page_needs_the_key_and_a_valid_certificate(served, tmp_path):
+    s, sheet, rec, srv = served
+    key = s.ab.settings['schluessel']
+    assert srv['handy'].endswith('/?k=' + key)
+    status, html = phone(srv, tmp_path, 'GET', '/')
+    assert status == 200 and b'<html' in html
+    assert phone(srv, tmp_path, 'POST', '/api/start', b'{}')[0] == 403
+    assert phone(srv, tmp_path, 'POST', '/api/start', b'{}', key='falsch')[0] == 403
+    status, data = phone(srv, tmp_path, 'POST', '/api/start', b'{}', key=key)
+    assert status == 200 and json.loads(data)['verbunden'] is True
+    status, data = phone(srv, tmp_path, 'POST', '/api/lauf', json.dumps({'art': 'neu', 'name': 'W'}).encode(), key=key)
+    lauf = json.loads(data)['id']
+    status, data = phone(srv, tmp_path, 'POST', '/api/vorschau', JPEG, key=key)
+    assert json.loads(data) == {'ok': True, 'umrisse': [], 'schaerfe': None, 'unscharf': False}
+    rec.pages.append([1])
+    status, data = phone(srv, tmp_path, 'POST', '/api/foto?lauf=' + lauf, JPEG, key=key)
+    page = json.loads(data)['seite']
+    status, data = phone(srv, tmp_path, 'POST', '/api/status', json.dumps({'lauf': lauf}).encode(), key=key)
+    assert json.loads(data)['seitenListe'][0]['id'] == page
+    assert json.loads(phone(srv, tmp_path, 'POST', '/api/anfragen', b'{}', key=key)[1]) == {'ok': True, 'anfragen': []}
+    assert phone(srv, tmp_path, 'GET', '/bild/' + page)[0] == 403
+    status, img = phone(srv, tmp_path, 'GET', '/bild/%s?k=%s&b=60' % (page, key))
+    assert status == 200 and cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR).shape[0] == 60  # lange Seite
+    status, der = phone(srv, tmp_path, 'GET', '/ca.crt')
+    assert status == 200 and x509.load_der_x509_certificate(der).subject.rfc4514_string().startswith('O=Kartenscanner')
+    status, data = phone(srv, tmp_path, 'POST', '/api/lauf', json.dumps({'art': 'neu', 'name': 'w'}).encode(), key=key)
+    assert status == 200 and json.loads(data)['ok'] is False and 'gibt es schon' in json.loads(data)['fehler']
+    status, data = phone(srv, tmp_path, 'POST', '/api/status', b'{"x": 1}', key=key)
+    assert status == 400
+
+
+def test_pc_page_only_for_this_pc(served):
+    s, sheet, rec, srv = served
+    assert pc(srv, 'GET', '/')[0] == 200
+    assert pc(srv, 'GET', '/', host='evil.example:%d' % srv['port'])[0] == 403   # DNS-Rebinding
+    assert pc(srv, 'POST', '/api/zustand', header=False)[0] == 403              # fremde Seite (CSRF)
+    status, data = pc(srv, 'POST', '/api/zustand')
+    state = json.loads(data)
+    assert status == 200 and state['handy'] == srv['handy'] and state['tabelle'] == 'Testsammlung'
+    status, svg = pc(srv, 'GET', '/qr.svg')
+    assert status == 200 and b'<svg xmlns="http://www.w3.org/2000/svg" viewBox=' in svg   # ohne Namensraum kein Bild
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    rec.pages.append([5])
+    status, data = pc(srv, 'POST', '/api/umriss', {'seite': p, 'i': None, 'quad': [[0, 0.5], [0.3, 0.5], [0.3, 0.9], [0, 0.9]]})
+    assert json.loads(data) == {'ok': True, 'i': 2}
+    assert json.loads(pc(srv, 'POST', '/api/karteLoeschen', {'seite': p, 'i': 0})[1]) == {'ok': True}
+    assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-2', 'sv1-5']
+    status, data = pc(srv, 'POST', '/api/verbinden', {'code': 'Quatsch'})
+    assert json.loads(data)['ok'] is False and 'Verbindungscode' in json.loads(data)['fehler']

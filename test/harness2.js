@@ -1080,7 +1080,13 @@ function createEnv(opts) {
     console: Object.assign(Object.create(console), { log: (...a) => { env.logs.push(a.map(String).join(' ')); }, info: (...a) => { env.logs.push(a.map(String).join(' ')); } }),
     Logger: { log() {} },
     SpreadsheetApp, PropertiesService, CacheService, LockService, UrlFetchApp, Utilities, ScriptApp, HtmlService, DriveApp,
-    Session: { getScriptTimeZone: () => 'Europe/Berlin', getActiveUser: () => ({ getEmail: () => '' }), getEffectiveUser: () => ({ getEmail: () => '' }) },
+    // env.activeUser / env.effectiveUser: wer die Web-App aufruft und als wer sie läuft (Kartenscanner #70)
+    Session: { getScriptTimeZone: () => 'Europe/Berlin', getActiveUser: () => ({ getEmail: () => env.activeUser || '' }),
+      getEffectiveUser: () => ({ getEmail: () => env.effectiveUser || '' }) },
+    ContentService: {
+      createTextOutput(text) { const o = { text: String(text), mime: 'TEXT', getContent: () => o.text, setMimeType(m) { o.mime = m; return o; } }; return o; },
+      MimeType: { JSON: 'JSON', TEXT: 'TEXT' }
+    },
     Charts: { ChartType: { LINE: 'LINE' } },
     MimeType: Object.assign({}, MIME)
   };
