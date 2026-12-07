@@ -390,14 +390,14 @@ function cells(karten, cols, rows) {
   return out.indexOf(-1) >= 0 || new Set(out).size < out.length ? seq : out;
 }
 
-/** Fach je Karte: wie am PC hingezogen (fach), sonst nach der Lage im Foto. Eine Karte ohne Fach (neu erkannt, oder aus
- *  der Ablage einer Vorversion: fach -1) kommt ins Fach ihrer Lage, wenn es frei ist, sonst ins erste freie. */
+/** Fach je Karte: wie am PC hingezogen (fach), sonst nach der Lage im Foto. Eine neu erkannte Karte ohne Fach kommt
+ *  ins Fach ihrer Lage, wenn es frei ist, sonst ins erste freie. */
 function placement(p, cols, rows) {
   const auto = cells(p.karten, cols, rows);
-  if (!p.karten.some((k) => k.fach >= 0)) return auto;
-  const used = new Set(p.karten.map((k) => k.fach).filter((f) => f >= 0));
+  if (!p.karten.some((k) => k.fach != null)) return auto;
+  const used = new Set(p.karten.map((k) => k.fach).filter((f) => f != null));
   return p.karten.map((k, i) => {
-    if (k.fach >= 0) return k.fach;
+    if (k.fach != null) return k.fach;
     let f = used.has(auto[i]) ? -1 : auto[i];
     for (let c = 0; f < 0; c++) if (!used.has(c)) f = c;
     used.add(f);
@@ -435,6 +435,9 @@ function renderPage() {
   if (p.status === 'senden') notes += '<div class="warnbox">Geht gerade ins Sheet …</div>';
   if (p.status === 'uebernommen') notes += '<div class="warnbox">Diese Seite ist im Sheet.' + (p.meldung ? ' ' + esc(p.meldung) : '') + '</div>';
   if (doppelt) notes += '<div class="warnbox">Sieht aus wie Seite ' + doppelt.nr + ' (doppelt fotografiert?). Dann diese Seite verwerfen.</div>';
+  if (p.unscharf && !['senden', 'uebernommen'].includes(p.status)) {
+    notes += '<div class="warnbox">Das Foto ist unscharf: Die Nummern sind kaum lesbar, die Treffer gehen nur nach dem Bild. Lieber „Seite neu aufnehmen“.</div>';
+  }
   if (update && p.status !== 'erkennt') {
     notes += '<p class="hint">' + (p.modus === 'ganz' ? 'Ganzer Ordner: ' : '') + (p.ersetztNr ? 'Ersetzt Seite ' + p.ersetztNr + ' des Ordners.' :
       (p.modus === 'ganz' ? '' : 'Neue Seite, kommt hinten in den Ordner.')) + (p.modus === 'seiten' ? ' Ändern lässt sich das am Handy (Seite antippen).' : '') +

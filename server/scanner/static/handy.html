@@ -76,6 +76,8 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
 #check button { text-align: center; margin: 8px 0 0; }
 #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
 #nolive { position: absolute; left: 16px; right: 16px; top: 30%; text-align: center; display: none; }
+#blur { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); padding: 8px 14px; border-radius: 10px;
+  background: rgba(0,0,0,.75); white-space: nowrap; pointer-events: none; display: none; }
 #file { display: none; }
 
 /* Dialog über der Kamera */
@@ -147,6 +149,7 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
   <img id="still" alt="">
   <svg id="ovStill" class="ov"></svg>
   <div id="flash"></div>
+  <div id="blur">Unscharf: ruhig halten oder etwas weiter weg</div>
   <div id="nolive"><p id="noliveText"></p><button class="main" onclick="$('file').click()">Kamera-App öffnen</button></div>
   <div id="top" class="bar">
     <button onclick="leaveCam()" aria-label="Zurück">‹</button>
@@ -213,6 +216,7 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const MIN_SIDE = 1920;       // darunter liest der Scanner kleine Nummern schlecht (#70: rot anzeigen)
 const HOLD_MS = 1000;        // so lange muss das Bild ruhig sein, bevor der Scanner selbst auslöst
 const CHECK_MS = 2000;       // so lange zeigt die Seite das Foto mit den gefundenen Karten
+const VIDEO = { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } };
 
 const st = { view: 'start', info: null, lauf: null, status: null, auto: true, target: null, thumbs: {}, stream: null,
   busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [] };
@@ -352,8 +356,7 @@ async function startCam() {
     return noLive('Die Live-Kamera geht auf dieser Seite nicht, solange das Handy dem PC nicht vertraut. Fotografiere mit der Kamera-App, oder installiere das Zertifikat (Start > Warnung abschalten).');
   }
   try {
-    st.stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } } });
+    st.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: VIDEO });
   } catch (e) {
     return noLive('Kein Zugriff auf die Kamera (' + e.name + '). Erlaube die Kamera für diese Seite, oder fotografiere mit der Kamera-App.');
   }
@@ -364,6 +367,10 @@ async function startCam() {
   try { await v.play(); } catch (e) { /* startet beim ersten Tippen */ }
   paintLoop();
   st.track = st.stream.getVideoTracks()[0];
+  try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. VIDEO mit, sonst gilt die Auflösung nicht mehr
+    const fm = st.track.getCapabilities ? st.track.getCapabilities().focusMode : null;
+    if (fm && fm.includes('continuous')) await st.track.applyConstraints(Object.assign({ advanced: [{ focusMode: 'continuous' }] }, VIDEO));
+  } catch (e) { /* dann eben der Fokus, den die Kamera von sich aus hat */ }
   st.ic = window.ImageCapture ? new ImageCapture(st.track) : null;
   showRes(null);
   if (st.ic) {
@@ -384,6 +391,7 @@ function stopCam() {
   if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
   st.stream = null;
   $('screen').width = 0;  // kein altes Bild, wenn die Kamera wieder aufgeht
+  $('blur').style.display = 'none';
   if (st.lock) { st.lock.release().catch(() => {}); st.lock = null; }
 }
 
@@ -415,19 +423,22 @@ function showRes(wh) {
 }
 
 /** Kamerabild selbst auf die Fläche zeichnen: Auf manchen Handys bleibt das <video> schwarz, obwohl Bilder ankommen
- *  (die Vorschau ans PC holt sie genauso aus dem Video) */
+ *  (die Vorschau ans PC holt sie genauso aus dem Video). Höchstens 30-mal pro Sekunde (so oft liefert die Kamera) und in
+ *  höchstens 1,5-facher Pixeldichte: Jedes Malen kostet Rechenzeit, die der Vorschau fehlt (#74) */
 function paintLoop() {
   const gen = st.gen = (st.gen || 0) + 1;
   const v = $('video'), c = $('screen'), g = c.getContext('2d');
-  (function paint() {
+  let last = -1e9;
+  (function paint(t) {
     if (st.gen !== gen || !st.stream) return;
     requestAnimationFrame(paint);
-    if (!v.videoWidth || st.checking || document.hidden) return;
-    const r = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(c.clientWidth * r), H = Math.round(c.clientHeight * r);
+    if (!v.videoWidth || st.checking || st.shooting || document.hidden || t - last < 28) return;
+    last = t;
+    const r = Math.min(window.devicePixelRatio || 1, 1.5), W = Math.round(c.clientWidth * r), H = Math.round(c.clientHeight * r);
     if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
     const k = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
     g.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
-  })();
+  })(0);
 }
 
 const preview = document.createElement('canvas');
@@ -443,8 +454,8 @@ async function previewLoop() {
     try {
       if (!$('res').textContent) showRes(null);
       live.sig = signature(grab(v, 640, preview));
-      const res = await apiRaw('vorschau', await jpeg(preview, 0.6));
-      onQuads(res.umrisse);
+      const res = await apiRaw('vorschau', jpegNow(preview, 0.6));
+      onQuads(res);
     } catch (e) { /* die nächste Vorschau versucht es wieder */ }
   }
   live.timer = setTimeout(previewLoop, 150);
@@ -462,6 +473,14 @@ function grab(v, maxSide, canvas) {
 
 function jpeg(c, quality) {
   return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error('Kein Bild'))), 'image/jpeg', quality));
+}
+
+/** Wie jpeg, aber sofort: toBlob wartet in Chrome auf eine Pause der Seite, die das Malen des Kamerabilds kaum lässt,
+ *  und kodiert sonst erst nach 1 s. Daher kamen die Umrisse nur alle 2 s (#74). Für die kleine Vorschau */
+function jpegNow(c, quality) {
+  const s = atob(c.toDataURL('image/jpeg', quality).split(',')[1]), a = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) a[i] = s.charCodeAt(i);
+  return new Blob([a], { type: 'image/jpeg' });
 }
 
 /** Fingerabdruck des Bildes (16×12 Grauwerte): ändert er sich deutlich, ist eine neue Seite im Bild. Aus der kleinen
@@ -486,12 +505,16 @@ function sameQuads(a, b, tol) {
   return a.every((q, i) => q.every((p, j) => Math.abs(p[0] - b[i][j][0]) < tol && Math.abs(p[1] - b[i][j][1]) < tol));
 }
 
-function onQuads(q) {
-  const now = Date.now();
+/** Antwort auf eine Vorschau: Umrisse zeigen, bei ruhigem und scharfem Bild selbst auslösen */
+function onQuads(res) {
+  const q = res.umrisse, now = Date.now();
   live.quads = q;
   draw($('ovLive'), $('video'), q);
+  // unscharf (die Kamera stellt noch scharf, oder zu nah dran) zählt wie ein bewegtes Bild: noch nicht auslösen
+  const blurry = q.length > 0 && res.unscharf;
+  $('blur').style.display = blurry ? 'block' : 'none';
   if (!live.armed && sigDiff(live.sig, live.shotSig) > 14) live.armed = true; // das Bild hat sich deutlich geändert: umgeblättert
-  if (!q.length || !sameQuads(q, live.prev, 0.015)) live.since = now;
+  if (!q.length || blurry || !sameQuads(q, live.prev, 0.015)) live.since = now;
   live.prev = q;
   const autoOn = st.auto && live.armed && q.length && !(st.target && st.target.art === 'nah');
   const held = autoOn ? now - live.since : 0;
@@ -560,6 +583,7 @@ async function send(blob) {
   st.last = { blob: blob, url: url, target: t, seite: null };
   $('still').src = url;
   $('still').style.display = 'block';
+  $('blur').style.display = 'none';
   $('ovStill').innerHTML = '';
   $('check').style.display = 'block';
   $('bottom').style.display = 'none';
@@ -583,11 +607,13 @@ async function send(blob) {
     if ($('still').complete) draw($('ovStill'), $('still'), res.umrisse);
     $('checkText').innerHTML = t && t.art === 'nah' ? 'Nahaufnahme gesendet.' :
       '<b>Seite ' + res.nr + '</b> · ' + (res.umrisse.length === 1 ? '1 Karte' : res.umrisse.length + ' Karten') + ' gefunden' +
-      (res.umrisse.length ? '' : '<br>Keine Karte gefunden: leere Seite? Sonst löschen und noch einmal.');
+      (res.umrisse.length ? '' : '<br>Keine Karte gefunden: leere Seite? Sonst löschen und noch einmal.') +
+      (res.unscharf ? '<br><span class="err">Unscharf: Die Nummern sind kaum lesbar. Lieber löschen und noch einmal.</span>' : '');
     $('checkDel').style.display = t && t.art === 'nah' ? 'none' : '';
     setTarget(null);
     refresh();
-    st.checkTimer = setTimeout(closeCheck, CHECK_MS);
+    if (res.unscharf) $('checkBtns').style.display = 'flex';  // bleibt stehen, bis man löscht oder weitermacht
+    else st.checkTimer = setTimeout(closeCheck, CHECK_MS);
   } catch (e) {
     $('checkText').innerHTML = '<span class="err">' + esc(e.message) + '</span>';
     $('checkBtns').style.display = 'flex';
@@ -622,6 +648,8 @@ function closeCheck() {
 async function checkDelete() {
   const id = st.last && !st.last.failed ? st.last.seite : null;
   st.last = null;  // ein nicht gesendetes Foto wird einfach verworfen
+  live.armed = true;  // dieselbe Seite gleich noch einmal, auch von selbst, nach einer Sekunde Ruhe
+  live.since = Date.now();
   closeCheck();
   if (id) await del(id);
 }

@@ -31,6 +31,12 @@ UNSURE_SCORE = 0.75         # darunter ist der beste Treffer unsicher
 UNSURE_GAP = 0.03           # oder eine andere Karte liegt so knapp dahinter, und die Nummer passt nicht
 SHOW = 6                    # so viele Treffer je Karte sieht die PC-Seite
 MAX_FACH = 60               # Fächer im Raster der PC-Seite (wächst mit der Zahl der Karten)
+# Schärfe einer Seite (Median der Karten, vision.sharpness), gemessen an Erics HD-Fotos (#74): scharf 13,6 bis 23,6;
+# mit 1,5 Pixeln Unschärfe (Gauß, auf SCAN_MAX) nur 5,9 bis 9,4, dann liest der Scanner 11 statt 33 von 55 Nummern.
+SHARP_PHOTO = 10.0
+# In der Vorschau (640 px) sind die Karten klein, nur starke Unschärfe ist zu sehen: scharf 3,8 bis 6,0, mit 4 Pixeln
+# 1,2 bis 2,4, mit 6 Pixeln 1,4 bis 1,7. Darunter löst das Handy nicht selbst aus (Fokus sucht noch, zu nah dran).
+SHARP_PREVIEW = 2.0
 
 
 class Fehler(Exception):
@@ -51,9 +57,15 @@ def shrink(img, longest):
 
 
 def outlines(img):
-    """Kartenumrisse für die Handy-Seite: Ecken als Anteil von Breite und Höhe"""
+    """Karten im Bild -> (Umrisse für die Handy-Seite: Ecken als Anteil von Breite und Höhe, Ecken in Pixeln)"""
     h, w = img.shape[:2]
-    return [[[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in q] for q in vision.find_cards(img)]
+    quads = vision.find_cards(img)
+    return [[[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in q] for q in quads], quads
+
+
+def sharpness(img, quads):
+    """Schärfe der Seite: Median über die Karten (vision.sharpness), None ohne Karte"""
+    return round(float(np.median([vision.sharpness(vision.warp(img, q)) for q in quads])), 1) if len(quads) else None
 
 
 def unsure(cands):
@@ -273,14 +285,23 @@ class Scanner:
             return {'anfragen': self._requests()}
 
     def preview(self, data):
+        """Vorschau vom Handy -> Umrisse und Schärfe. Das Handy löst nur bei scharfem Bild selbst aus"""
         img = shrink(decode(data), 1280)
-        return {'umrisse': outlines(img)}
+        quads, found = outlines(img)
+        sharp = sharpness(img, found)
+        return {'umrisse': quads, 'schaerfe': sharp, 'unscharf': sharp is not None and sharp < SHARP_PREVIEW}
 
     def photo(self, lauf_id, data, seite='', nah=None, anfrage=''):
-        """Foto vom Handy speichern und zur Erkennung geben -> {seite, nr, umrisse}. seite: diese Seite neu aufnehmen;
-        nah: Nummer der Karte auf dieser Seite für eine Nahaufnahme"""
+        """Foto vom Handy speichern und zur Erkennung geben -> {seite, nr, umrisse, unscharf}. seite: diese Seite neu
+        aufnehmen; nah: Nummer der Karte auf dieser Seite für eine Nahaufnahme"""
         img = decode(data)
-        quads = outlines(shrink(img, 1600))
+        small = shrink(img, 1600)
+        quads, found = outlines(small)
+        sharp = None
+        if nah is None:  # Schärfe der Seite, so groß, wie der Scanner die Karten liest
+            big = shrink(img, SCAN_MAX)
+            sharp = sharpness(big, [q * (big.shape[1] / small.shape[1]) for q in found])
+        blurry = sharp is not None and sharp < SHARP_PHOTO
         with self.lock:
             lauf = self._lauf(lauf_id)
             if lauf['status'] != 'offen':
@@ -300,7 +321,7 @@ class Scanner:
                 page['aenderung'] = page.get('aenderung', 0) + 1
                 self.ab.save_seite(page)
                 self.todo.put(('nah', seite, int(nah)))
-                return {'seite': seite, 'nr': page['nr'], 'umrisse': quads}
+                return {'seite': seite, 'nr': page['nr'], 'umrisse': quads, 'unscharf': False}
             if seite:
                 page = self.ab.seiten.get(seite)
                 if not page or page['lauf'] != lauf_id:
@@ -323,10 +344,10 @@ class Scanner:
             with open(self.ab.foto(page['id'], 'roh'), 'wb') as f:
                 f.write(data)
             h, w = img.shape[:2]
-            page.update(breite=w, hoehe=h)
+            page.update(breite=w, hoehe=h, schaerfe=sharp, unscharf=blurry)
             self.ab.save_seite(page)
             self.todo.put(('seite', page['id']))
-            return {'seite': page['id'], 'nr': page['nr'], 'umrisse': quads}
+            return {'seite': page['id'], 'nr': page['nr'], 'umrisse': quads, 'unscharf': blurry}
 
     def delete_page(self, page_id):
         with self.lock:
@@ -595,9 +616,8 @@ class Scanner:
         with self.lock:
             page = self._editable(page_id)
             f = [int(x) for x in faecher]
-            placed = [x for x in f if x >= 0]
             if (len(f) != len(page['karten']) or min(f, default=0) < 0 or max(f, default=0) >= MAX_FACH
-                    or len(set(placed)) != len(placed)):
+                    or len(set(f)) != len(f)):
                 raise Fehler('Die Anordnung passt nicht mehr zur Seite. Bitte die Seite neu öffnen.')
             for card, x in zip(page['karten'], f):
                 card['fach'] = x

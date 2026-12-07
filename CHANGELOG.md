@@ -11,6 +11,7 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 
 - Kartenscanner am PC: Handy fotografiert, PC erkennt die Karten
 - Handykamera erkennt die Ordnerseite und löst von selbst aus
+- Handy wartet auf ein scharfes Bild und meldet unscharfe Fotos
 - Ordner anlegen, aktualisieren oder Karten ohne Ordner scannen
 - Karten ohne Ordner aus der Sammlung bekommen auf Wunsch den Ordner
 - Am PC jede Seite prüfen, dann ins Sheet übernehmen

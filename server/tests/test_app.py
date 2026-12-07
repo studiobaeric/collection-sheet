@@ -447,6 +447,33 @@ def test_duplicate_photo_and_deleted_page(setup):
     assert s.ab.seiten[c]['nr'] == 2
 
 
+def test_blurry_preview_and_photo_are_flagged(setup, monkeypatch):
+    """#74: Der PC misst die Schärfe der Karten. Unscharfe Vorschau: Das Handy löst nicht selbst aus. Unscharfes Foto:
+    Hinweis am Handy und am PC. Die Schwellen kommen von echten Fotos, die Testkarten haben viel weniger Schrift."""
+    from test_scanner import NUMBERS, binder_page, card_image
+    s, sheet, rec = setup
+    monkeypatch.setattr(app, 'SHARP_PHOTO', 3.0)
+    monkeypatch.setattr(app, 'SHARP_PREVIEW', 1.5)
+    page = binder_page([card_image(i, NUMBERS[i]) for i in range(9)])[0]
+    blurry = cv2.GaussianBlur(page, (0, 0), 6)
+
+    def jpg(img):
+        return cv2.imencode('.jpg', img)[1].tobytes()
+    sharp, blur = s.preview(jpg(app.shrink(page, 640))), s.preview(jpg(app.shrink(blurry, 640)))
+    assert len(sharp['umrisse']) == len(blur['umrisse']) == 9
+    assert not sharp['unscharf'] and blur['unscharf'] and blur['schaerfe'] < sharp['schaerfe']
+    assert s.preview(JPEG) == {'umrisse': [], 'schaerfe': None, 'unscharf': False}   # ohne Karte nichts zu messen
+    lauf = s.new_lauf('lose')['id']
+    rec.pages += [[1], [2]]
+    a, b = s.photo(lauf, jpg(page)), s.photo(lauf, jpg(blurry))
+    assert not a['unscharf'] and b['unscharf']
+    run_jobs(s)
+    assert s.page_detail(b['seite'])['unscharf'] and not s.page_detail(a['seite'])['unscharf']
+    rec.pages.append([3])
+    s.photo(lauf, jpg(page), seite=b['seite'])                                    # neu aufgenommen, jetzt scharf
+    assert not s.page_detail(b['seite'])['unscharf']
+
+
 def test_restart_continues_recognition_and_sending(tmp_path):
     sheet, rec = FakeSheet(), FakeRecognizer()
     s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
@@ -572,7 +599,7 @@ def test_phone_page_needs_the_key_and_a_valid_certificate(served, tmp_path):
     status, data = phone(srv, tmp_path, 'POST', '/api/lauf', json.dumps({'art': 'neu', 'name': 'W'}).encode(), key=key)
     lauf = json.loads(data)['id']
     status, data = phone(srv, tmp_path, 'POST', '/api/vorschau', JPEG, key=key)
-    assert json.loads(data) == {'ok': True, 'umrisse': []}
+    assert json.loads(data) == {'ok': True, 'umrisse': [], 'schaerfe': None, 'unscharf': False}
     rec.pages.append([1])
     status, data = phone(srv, tmp_path, 'POST', '/api/foto?lauf=' + lauf, JPEG, key=key)
     page = json.loads(data)['seite']

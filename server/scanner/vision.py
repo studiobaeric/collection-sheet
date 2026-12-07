@@ -72,11 +72,17 @@ def _card_like(img, quad, at_edge):
     """Bunt und mit Schrift? Notizzettel (weiß mit etwas Tinte) und Spiegelungen (eine Farbe, glatt) nicht. Am Bildrand
     sieht auch eine abgeschnittene Spiegelung kartenförmig aus, dort zählt nur eine deutlich bunte Karte mit Schrift.
     Grenzen gemessen an Erics Ordnerfotos: Zettel Farbstreuung bis 4, Karten ab 6."""
-    card = cv2.resize(warp(img, quad), (250, 349), interpolation=cv2.INTER_AREA)[17:-17, 12:-12]
-    lab = cv2.cvtColor(card, cv2.COLOR_BGR2LAB).astype(np.float32)
+    card = warp(img, quad)
+    small = cv2.resize(card, (250, 349), interpolation=cv2.INTER_AREA)[17:-17, 12:-12]
+    lab = cv2.cvtColor(small, cv2.COLOR_BGR2LAB).astype(np.float32)
     colors = np.hypot(lab[..., 1].std(), lab[..., 2].std())
-    detail = np.abs(cv2.Laplacian(cv2.cvtColor(card, cv2.COLOR_BGR2GRAY), cv2.CV_32F)).mean()
-    return colors >= 9 and detail >= 9 if at_edge else colors >= 5
+    return colors >= 9 and sharpness(card) >= 9 if at_edge else colors >= 5
+
+
+def sharpness(card):
+    """Schärfe (und Schrift) einer gerade gezogenen Karte: mittlerer Betrag des Laplace-Filters auf 250×349 Pixeln ohne Rand"""
+    small = cv2.resize(card, (250, 349), interpolation=cv2.INTER_AREA)[17:-17, 12:-12]
+    return float(np.abs(cv2.Laplacian(cv2.cvtColor(small, cv2.COLOR_BGR2GRAY), cv2.CV_32F)).mean())
 
 
 def _on_dark(gray, quad):
