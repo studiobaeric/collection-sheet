@@ -1,0 +1,38 @@
+# Hilfsschritt zum Modellvergleich: Die Artefakte des Laufs (Modelle, Datenbank-Teile) in die Vorabversion
+# „modellvergleich“ legen, damit die Messung sie laden kann (Artefakte sind dort nicht erreichbar). Der Release wird nach
+# der Messung wieder gelöscht. Rührt den Release „kartendaten“ nicht an.
+name: Modellvergleich Dateien
+
+on:
+  push:
+    branches: ['claude/project-thread-1xr8jg']
+    paths: ['.github/workflows/modellvergleich-dateien.yml']
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  hochladen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      LAUF: '47933724472'  # Lauf 1
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ env.LAUF }}
+          github-token: ${{ github.token }}
+          path: a
+      - name: In den Release „modellvergleich“
+        run: |
+          ls -lR a
+          mkdir up
+          for d in a/modell-*; do cp "$d"/*.onnx up/; done
+          for d in a/teil-*; do [ -f "$d/teil.npz" ] && cp "$d/teil.npz" "up/${d#a/}.npz"; done
+          gh release view modellvergleich > /dev/null 2>&1 || gh release create modellvergleich --prerelease --latest=false \
+            --target "$GITHUB_SHA" --title "Modellvergleich (vorübergehend)" --notes "Nur für einen Messvergleich der Bildmodelle, wird danach gelöscht."
+          gh release upload modellvergleich up/* --clobber
+          ls -l up
