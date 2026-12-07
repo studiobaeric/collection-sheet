@@ -19,7 +19,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
-      LAUF: '47933724472'  # Lauf 1
+      LAUF: '47933724472'  # Lauf 1, zweites Hochladen (alle Teile)
     steps:
       - uses: actions/download-artifact@v4
         with:
