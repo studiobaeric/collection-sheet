@@ -410,7 +410,7 @@ def test_rectangles_can_be_moved_added_and_deleted(setup):
         s.delete_card(p, 0)                                  # schon im Sheet
 
 
-def test_cards_move_in_the_grid_and_the_tray(setup):
+def test_cards_move_in_the_grid(setup):
     s, sheet, rec = setup
     lauf = s.new_lauf('neu', name='G')['id']
     (p,) = shoot(s, rec, lauf, [1, 2, 3])
@@ -419,9 +419,9 @@ def test_cards_move_in_the_grid_and_the_tray(setup):
     with pytest.raises(app.Fehler):
         s.set_slots(p, [0, 1, 2])                            # schon im Sheet
     (p,) = shoot(s, rec, lauf, [1, 2, 3])
-    s.set_slots(p, [2, -1, 0])                               # Karte 1 ins dritte Fach, Karte 2 in die Ablage
-    assert [k['fach'] for k in s.page_detail(p)['karten']] == [2, -1, 0]
-    for bad in ([0, 0, 1], [0, 1], [0, 1, -2], [0, 1, app.MAX_FACH]):
+    s.set_slots(p, [2, 4, 0])                                # Karte 1 ins dritte Fach, Karte 2 ins fünfte
+    assert [k['fach'] for k in s.page_detail(p)['karten']] == [2, 4, 0]
+    for bad in ([0, 0, 1], [0, 1], [0, 1, -1], [0, 1, app.MAX_FACH]):
         with pytest.raises(app.Fehler):
             s.set_slots(p, bad)
     rec.pages.append([7])
@@ -431,10 +431,10 @@ def test_cards_move_in_the_grid_and_the_tray(setup):
     rec.pages.append([9])
     s.photo(lauf, JPEG, seite=p, nah=1, anfrage=req['id'])
     run_jobs(s)
-    assert s.page_detail(p)['karten'][1]['fach'] == -1      # Nahaufnahme: bleibt in der Ablage
+    assert s.page_detail(p)['karten'][1]['fach'] == 4       # Nahaufnahme: bleibt in ihrem Fach
     s.accept(p)
     run_jobs(s)
-    assert [sheet.count(i, 'G') for i in (7, 9, 3)] == [1, 1, 2]   # die Karte aus der Ablage kommt mit
+    assert [sheet.count(i, 'G') for i in (7, 9, 3)] == [1, 1, 2]   # verschobene Karten kommen alle ins Sheet
 
 
 def test_duplicate_photo_and_deleted_page(setup):

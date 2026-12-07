@@ -14,6 +14,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); f
 button { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 7px 12px; background: var(--box); color: var(--fg); cursor: pointer; }
 button:hover { border-color: #b9bec5; }
 button.main { background: var(--acc); border-color: #e0b200; font-weight: 600; }
+button.small { padding: 3px 8px; font-size: 12px; }
 button.blue { background: var(--acc2); border-color: var(--acc2); color: #fff; }
 button:disabled { opacity: .45; cursor: default; }
 input[type=text], select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
@@ -30,20 +31,20 @@ header .pill { padding: 3px 10px; border-radius: 12px; background: rgba(255,255,
 header .pill.bad { background: var(--err); }
 header button { background: rgba(255,255,255,.12); color: #fff; border-color: transparent; }
 #layout { display: flex; height: calc(100% - 50px); }
-#side { width: 290px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: var(--box); padding: 12px; }
+#side { width: 180px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: var(--box); padding: 12px; }
 #main { flex: 1; overflow: auto; padding: 14px 18px 40px; }
 .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0 0 12px; }
 .run h3 { margin: 0 0 2px; font-size: 14px; }
 .run .sub { color: var(--mut); font-size: 12px; margin-bottom: 6px; }
 .pages { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
-.pages div { display: flex; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; cursor: pointer; }
-.pages div:hover { background: #f0f2f4; }
-.pages div.sel { background: #fff3c4; }
-.pages .st { margin-left: auto; font-size: 12px; color: var(--mut); white-space: nowrap; }
-.pages .st.todo { color: var(--fg); font-weight: 600; }
-.pages .st.bad { color: var(--err); font-weight: 600; }
-.pages .st.done { color: var(--ok); }
-.badge { display: inline-block; min-width: 18px; padding: 0 6px; border-radius: 9px; background: var(--warn); color: #fff; font-size: 11px; text-align: center; }
+.pages div { display: flex; align-items: center; padding: 3px 8px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; background: #eceef1; }
+.pages div:hover { filter: brightness(.95); }
+.pages div.sel { border-color: var(--acc2); }
+.pages .n { margin-left: auto; font-weight: 600; }
+.pages .todo { background: #ffe3b3; }
+.pages .done { background: #cdebd3; }
+.pages .bad { background: #f9d0cc; color: var(--err); }
+.pages .busy { color: var(--mut); }
 .run .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 
 #connect, #phone { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 14px; }
@@ -56,7 +57,8 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .pagehead { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
 .pagehead h2 { margin: 0; font-size: 18px; }
 .pagehead .sp { flex: 1; }
-.review { display: flex; gap: 18px; align-items: flex-start; flex-wrap: wrap; }
+.review { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
+#cardPanel { flex: 1 1 300px; min-width: 280px; max-height: calc(100vh - 140px); overflow-y: auto; }
 .photocol { flex: none; }
 .photo { position: relative; }
 .photo img { width: 100%; display: block; border-radius: 8px; background: #000; }
@@ -74,8 +76,6 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .phototools button { white-space: nowrap; }
 .photo text { font: bold 0.035px system-ui; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 0.006px; pointer-events: none; }
 .grid { flex: none; display: grid; gap: 10px; }
-.panel.card { display: flex; gap: 22px; flex-wrap: wrap; }
-.panel.card > div { flex: 1 1 420px; }
 .cell { position: relative; border-radius: 10px; background: #e9ebee; min-height: 120px; border: 3px solid transparent; cursor: pointer; overflow: hidden; }
 .cell.empty { cursor: default; background: repeating-linear-gradient(45deg, #eceef1, #eceef1 8px, #e4e7ea 8px, #e4e7ea 16px); }
 .cell.sel { border-color: var(--acc2); }
@@ -93,16 +93,13 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .cell .hov { position: absolute; left: 4px; right: 4px; top: 26px; display: none; grid-template-columns: 1fr 1fr; gap: 3px; }
 .cell:hover .hov { display: grid; }
 .cell .hov button { padding: 2px 4px; font-size: 11px; background: rgba(255,255,255,.95); white-space: nowrap; overflow: hidden; }
-.cell.over, .tray.over { outline: 3px dashed var(--acc2); outline-offset: -3px; }
-.tray { flex: none; width: 128px; min-height: 180px; align-self: stretch; border: 2px dashed #c4c9cf; border-radius: 10px; padding: 6px;
-  display: flex; flex-direction: column; gap: 6px; }
-.tray > .hint { font-size: 12px; line-height: 1.3; }
+.cell.over { outline: 3px dashed var(--acc2); outline-offset: -3px; }
 
 .panel { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 16px; }
-.compare { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; }
+.panel.card { margin-top: 0; }
+.panel.card h3 { margin: 0 0 8px; font-size: 16px; }
+.compare { display: flex; gap: 12px; margin-bottom: 6px; }
 .compare img { width: 120px; border-radius: 8px; background: #eee; }
-.compare .info { flex: 1; min-width: 220px; }
-.compare .info h3 { margin: 0 0 4px; font-size: 16px; }
 .fields { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 .fields label { display: flex; flex-direction: column; gap: 2px; color: var(--mut); font-size: 12px; }
 .tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
@@ -149,8 +146,8 @@ const VARIANTS = [['base', 'Standard'], ['reverse', 'Reverse Holo'], ['firstEdit
 const CONDS = [['', 'ohne Angabe'], ['MT', 'Mint'], ['NM', 'Near Mint'], ['EX', 'Excellent'], ['GD', 'Good'], ['LP', 'Light Played'], ['PL', 'Played'], ['PO', 'Poor']];
 const LANGS = [['DE', 'Deutsch'], ['EN', 'Englisch'], ['FR', 'Französisch'], ['IT', 'Italienisch'], ['ES', 'Spanisch'], ['PT', 'Portugiesisch'],
   ['NL', 'Niederländisch'], ['PL', 'Polnisch'], ['JP', 'Japanisch'], ['KO', 'Koreanisch'], ['ZH', 'Chinesisch']];
-const STATUS = { erkennt: ['wird erkannt …', ''], bereit: ['prüfen', 'todo'], geprueft: ['geprüft ✓', 'done'], senden: ['geht ins Sheet …', ''],
-  uebernommen: ['im Sheet ✓', 'done'], fehler: ['Fehler', 'bad'] };
+const STATUS = { erkennt: ['wird erkannt', 'busy'], bereit: ['noch nicht geprüft', 'todo'], geprueft: ['geprüft', 'done'], senden: ['geprüft, geht ins Sheet', 'done'],
+  uebernommen: ['geprüft, im Sheet', 'done'], fehler: ['Fehler', 'bad'] };
 const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 342">' +
   '<rect width="245" height="342" rx="12" fill="#dfe2e6"/><text x="122" y="178" font-size="24" text-anchor="middle" fill="#80868b" font-family="Arial">kein Bild</text></svg>');
 
@@ -325,11 +322,8 @@ function renderRuns() {
   $('runs').innerHTML = z.laeufe.map((l) => {
     const pages = l.seitenListe.map((p) => {
       const s = STATUS[p.status] || [p.status, ''];
-      return '<div class="' + (p.id === S.sel && S.view === 'seite' ? 'sel' : '') + '" onclick="openPage(\'' + p.id + '\')">Seite ' + p.nr +
-        ' <span class="hint">' + (p.status === 'erkennt' ? '' : p.karten + ' Karten') + '</span>' +
-        (p.unsicher && p.status === 'bereit' ? ' <span class="badge" title="unsichere Karten">' + p.unsicher + '</span>' : '') +
-        (p.doppelt ? ' <span class="badge" title="doppelt fotografiert?">2×</span>' : '') +
-        '<span class="st ' + s[1] + '">' + s[0] + '</span></div>';
+      return '<div class="' + s[1] + (p.id === S.sel && S.view === 'seite' ? ' sel' : '') + '" title="' + s[0] + '" onclick="openPage(\'' + p.id + '\')">Seite ' +
+        p.nr + '<span class="n">' + (p.status === 'erkennt' ? '…' : p.karten) + '</span></div>';
     }).join('');
     const todo = l.seitenListe.filter((p) => ['erkennt', 'bereit', 'senden', 'fehler'].indexOf(p.status) >= 0).length;
     let acts = '';
@@ -396,14 +390,14 @@ function cells(karten, cols, rows) {
   return out.indexOf(-1) >= 0 || new Set(out).size < out.length ? seq : out;
 }
 
-/** Fach je Karte: wie am PC hingezogen (fach, -1 = Ablage), sonst nach der Lage im Foto. Eine neue Karte ohne Fach
- *  kommt ins Fach ihrer Lage, wenn es frei ist, sonst ins erste freie. */
+/** Fach je Karte: wie am PC hingezogen (fach), sonst nach der Lage im Foto. Eine Karte ohne Fach (neu erkannt, oder aus
+ *  der Ablage einer Vorversion: fach -1) kommt ins Fach ihrer Lage, wenn es frei ist, sonst ins erste freie. */
 function placement(p, cols, rows) {
   const auto = cells(p.karten, cols, rows);
-  if (!p.karten.some((k) => k.fach != null)) return auto;
-  const used = new Set(p.karten.map((k) => k.fach).filter((f) => f != null && f >= 0));
+  if (!p.karten.some((k) => k.fach >= 0)) return auto;
+  const used = new Set(p.karten.map((k) => k.fach).filter((f) => f >= 0));
   return p.karten.map((k, i) => {
-    if (k.fach != null) return k.fach;
+    if (k.fach >= 0) return k.fach;
     let f = used.has(auto[i]) ? -1 : auto[i];
     for (let c = 0; f < 0; c++) if (!used.has(c)) f = c;
     used.add(f);
@@ -425,7 +419,7 @@ function renderPage() {
   const at = S.place = placement(p, cols, Math.max(rows0, Math.ceil(p.karten.length / cols)));
   const rows = Math.max(rows0, Math.ceil(p.karten.length / cols), Math.floor(Math.max(-1, ...at) / cols) + 1);
   const slot = [];
-  at.forEach((c, i) => { if (c >= 0) slot[c] = i; });
+  at.forEach((c, i) => { slot[c] = i; });
   const update = p.art === 'aktualisieren';
   const doppelt = p.doppelt && findPage(p.doppelt);
   let head = '<div class="pagehead"><h2>Seite ' + p.nr + '</h2><span class="hint">' + esc(lauf ? runName(lauf) : '') + '</span>' +
@@ -453,36 +447,32 @@ function renderPage() {
     '" y="' + (k.quad[0][1] + 0.04) + '">' + (i + 1) + '</text>').join('') + '<polygon id="polyNew" class="sel" points="0,0" style="display:none"/>';
   const handles = sel ? sel.quad.map((q, c) => '<div class="hd" id="hd' + c + '" style="left:' + q[0] * 100 + '%;top:' + q[1] * 100 + '%" onpointerdown="startDrag(event,' +
     S.card + ',' + c + ')"></div>').join('') : '';
-  // Foto und Raster so groß, dass beide ganz ins Fenster passen (Höhe), daneben die gewählte Karte
+  // Foto, Raster und gewählte Karte nebeneinander: Foto und Raster so groß, dass sie ganz ins Fenster passen (Höhe)
   const wh = p.breite && p.hoehe ? p.breite / p.hoehe : 3 / 4;
-  const photo = '<div class="photocol" style="width:min(40vw, calc((62vh - 40px) * ' + wh.toFixed(4) + '))"><div class="photo' + (ed ? ' edit' : '') + '"><img src="/bild/' +
+  const photo = '<div class="photocol" style="width:min(30vw, calc((100vh - 190px) * ' + wh.toFixed(4) + '))"><div class="photo' + (ed ? ' edit' : '') + '"><img src="/bild/' +
     encodeURIComponent(p.id) + '?v=' + (p.foto || 0) + '" alt="Foto der Seite" style="aspect-ratio:' + wh.toFixed(4) + '"><svg id="photoSvg" viewBox="0 0 1 1" preserveAspectRatio="none" ' +
     'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + '</div>' + (ed ? '<div class="phototools"><span class="hint">Rechteck ziehen: verschieben, ' +
     'an den Ecken: anpassen, auf freier Fläche aufziehen: neue Karte.</span>' + (sel ? '<button onclick="deleteQuad()">Rechteck ' + (S.card + 1) + ' löschen</button>' : '') +
     '</div>' : '') + '</div>';
-  let grid = '<div class="grid" style="grid-template-columns:repeat(' + cols + ',1fr);width:min(34vw, calc((62vh - 40px) / ' +
+  let grid = '<div class="grid" style="grid-template-columns:repeat(' + cols + ',1fr);width:min(27vw, calc((100vh - 190px) / ' +
     (rows * 1.42).toFixed(2) + ' * ' + cols + '))">';
-  // Karten ins andere Fach ziehen (auf eine Karte: die beiden tauschen) oder in die Ablage daneben
+  // Karten ins andere Fach ziehen, auf eine Karte gezogen tauschen die beiden
   const drop = (c) => (ed ? ' ondragover="dragOver(event)" ondragleave="this.classList.remove(\'over\')" ondrop="dropCard(event,' + c + ')"' : '');
   const cell = (i, c) => {
     const k = p.karten[i], g = k.gewaehlt;
     return '<div class="cell' + (i === S.card ? ' sel' : '') + (k.unsicher && !k.weg ? ' unsure' : '') + (k.weg ? ' weg' : '') + '" onclick="pick(' + i + ')"' +
-      (ed ? ' draggable="true" ondragstart="dragCard(event,' + i + ')" ondragend="dragEnd()"' : '') + (c >= 0 ? drop(c) : '') + '>' +
+      (ed ? ' draggable="true" ondragstart="dragCard(event,' + i + ')" ondragend="dragEnd()"' : '') + drop(c) + '>' +
       cardImg(g, k.sprache) + '<span class="no">' + (i + 1) + '</span>' + infoTag(k) + '<div class="cap"><b>' + esc(g ? g.name : 'keine Karte') + '</b>' +
       [g ? setSym(g) + ' ' + esc(numText(g)) : '', k.sprache === 'DE' ? '' : esc(k.sprache), k.variante !== 'base' ? esc(label(VARIANTS, k.variante)) : '',
         k.zustand ? esc(k.zustand) : ''].filter(Boolean).join(' · ') + '</div>' +
       (ed ? '<div class="hov"><button title="Andere Treffer" onclick="event.stopPropagation();pick(' + i + ',\'treffer\')">Treffer</button>' +
-        '<button title="Bei tcgdex suchen" onclick="event.stopPropagation();pick(' + i + ',\'suche\')">Suchen</button>' +
         '<button onclick="event.stopPropagation();pick(' + i + ');setWeg(' + !k.weg + ')">' + (k.weg ? 'Doch rein' : 'Weglassen') + '</button>' +
-        '<button title="Nummer eingeben" onclick="event.stopPropagation();pick(' + i + ',\'nummer\')">Nummer</button></div>' : '') + '</div>';
+        '<button title="Nummer oder Name eingeben" onclick="event.stopPropagation();pick(' + i + ',\'suche\')">Nummer</button></div>' : '') + '</div>';
   };
   for (let c = 0; c < cols * rows; c++) grid += slot[c] == null ? '<div class="cell empty"' + drop(c) + '></div>' : cell(slot[c], c);
   grid += '</div>';
-  const tray = at.map((c, i) => (c < 0 ? i : -1)).filter((i) => i >= 0);
-  const ablage = ed || tray.length ? '<div class="tray"' + drop(-1) + '><div class="hint"><b>Ablage</b><br>' + (tray.length ? 'bleibt auf dieser Seite' :
-    'Karte hierher ziehen, um Fächer zu tauschen') + '</div>' + tray.map((i) => cell(i, -1)).join('') + '</div>' : '';
   $('view').innerHTML = head + notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
-    '<div class="review">' + photo + grid + ablage + '</div><div id="cardPanel"></div>';
+    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>';
   renderCard();
 }
 
@@ -504,36 +494,30 @@ function renderCard() {
   const box = $('cardPanel');
   if (!k) { box.innerHTML = ''; return; }
   const g = k.gewaehlt, ed = editable();
-  let html = '<div class="panel card"><div><div class="compare"><div><div class="hint">Foto</div><img src="data:image/jpeg;base64,' + k.bild + '" alt=""></div>' +
-    '<div><div class="hint">Erkannt</div>' + cardImg(g, k.sprache, 'high').replace('class="card"', 'class="card" style="width:120px"') + '</div><div class="info">' +
-    '<h3>Karte ' + (i + 1) + ': ' + esc(g ? g.name : 'keine Karte') + '</h3>' +
-    (g ? '<div>' + esc(g.setName) + ' · Nummer ' + esc(numText(g)) + (g.score != null ? ' · Ähnlichkeit ' + Math.round(g.score * 100) + ' %' : ' · selbst gewählt') + '</div>' : '') +
+  let html = '<div class="panel card"><h3>Karte ' + (i + 1) + ': ' + esc(g ? g.name : 'keine Karte') + '</h3>' +
+    '<div class="compare"><div><div class="hint">Foto</div><img src="data:image/jpeg;base64,' + k.bild + '" alt=""></div>' +
+    '<div><div class="hint">Erkannt</div>' + cardImg(g, k.sprache, 'high') + '</div></div>' +
+    (g ? '<div>' + setSym(g) + ' Nummer ' + esc(numText(g)) + (g.score != null ? ' · Ähnlichkeit ' + Math.round(g.score * 100) + ' %' : ' · selbst gewählt') + '</div>' : '') +
     '<div class="hint">Gelesene Nummer: ' + esc(k.nummerEingabe || k.nummer || '–') + (g && g.numberMatch ? ' (passt)' : '') + '</div>' +
     (k.unsicher && !k.weg ? '<div style="color:var(--warn);font-weight:600">Unsicher: bitte vergleichen.</div>' : '') +
     (k.nah ? '<div class="hint">aus der Nahaufnahme</div>' : '') + (k.nahLaeuft ? '<div class="hint">Nahaufnahme wird erkannt …</div>' : '') + exemplarHtml(k, ed);
   if (ed) {
+    const s = S.search && S.search.karte === i ? S.search : null;
     html += '<div class="fields"><label>Variante<select onchange="change({variante:this.value})">' + options(VARIANTS, k.variante) + '</select></label>' +
       '<label>Zustand<select onchange="change({zustand:this.value})">' + options(CONDS, k.zustand) + '</select></label>' +
       '<label>Sprache<select onchange="change({sprache:this.value})">' + options(LANGS, k.sprache) + '</select></label></div>' +
       '<div class="row"><button onclick="setWeg(' + !k.weg + ')">' + (k.weg ? 'Doch übernehmen' : 'Weglassen') + ' <kbd>Entf</kbd></button>' +
-      '<button onclick="askPhone(' + i + ')">Nahaufnahme am Handy</button></div>' +
-      '<div class="row"><input type="text" data-focus="nummer" id="num" placeholder="Nummer, z. B. 28/102" style="width:170px" onkeydown="if(event.key===\'Enter\'){event.preventDefault();byNumber()}">' +
-      '<button onclick="byNumber()">Nummer übernehmen</button></div>';
+      '<button class="small" onclick="askPhone(' + i + ')">Nahaufnahme am Handy</button></div>' +
+      '<div class="row"><input type="text" id="q" data-focus="suche" placeholder="Nummer oder Name, z. B. 28/102 oder Glurak 4/102" style="flex:1;min-width:0" value="' +
+      esc(s ? s.q : '') + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();findCard()}"><button onclick="findCard()">Suchen</button></div>' + (s ? s.html : '');
   }
-  html += '</div></div></div><div>';
   if (ed && k.kandidaten.length) {
-    html += '<h2 style="font-size:14px;margin:0" data-focus="treffer" tabindex="-1">Andere Treffer <span class="hint">(Taste 1 bis ' + k.kandidaten.length + ')</span></h2><div class="tiles">' +
+    html += '<h2 style="font-size:14px;margin:12px 0 0" data-focus="treffer" tabindex="-1">Andere Treffer <span class="hint">(Taste 1 bis ' + k.kandidaten.length + ')</span></h2><div class="tiles">' +
       k.kandidaten.map((c, n) => '<div class="tile' + (!k.eigene && k.wahl === n ? ' sel' : '') + '" onclick="change({wahl:' + n + '})">' + cardImg(c, k.sprache) +
         '<div><b>' + (n + 1) + '.</b> ' + esc(c.name) + '<br>' + setSym(c) + ' ' + esc(numText(c)) + '<br>' + Math.round(c.score * 100) + ' %' +
         (c.numberMatch ? ', Nr. passt' : '') + '</div></div>').join('') + '</div>';
   }
-  if (ed) {
-    const s = S.search && S.search.karte === i ? S.search : null;
-    html += '<h2 style="font-size:14px;margin:14px 0 6px">Suchen</h2><div class="row"><input type="text" id="q" data-focus="suche" placeholder="Name, gern mit Nummer: Glurak 4/102" style="width:300px" value="' +
-      esc(s ? s.q : '') + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();search()}"><button onclick="search()">Suchen</button>' +
-      '<span class="hint">sucht bei tcgdex wie „Hinzufügen“ im Sheet</span></div>' + (s ? s.html : '');
-  }
-  box.innerHTML = html + '</div></div>';
+  box.innerHTML = html + '</div>';
 }
 
 function exemplarHtml(k, ed) {
@@ -573,9 +557,11 @@ async function change(ch) {
 
 function setWeg(v) { change({ weg: v }); }
 
-function byNumber() {
-  const v = $('num').value.trim();
-  if (v) change({ nummer: v });
+/** Feld bei der Karte: nur eine Nummer (28/102, TG05) wählt unter den Karten mit gleichem Bild, ein Name sucht bei tcgdex */
+function findCard() {
+  const q = $('q').value.trim();
+  if (/^[a-z]{0,5}\d+[a-z]?(\/[a-z]{0,5}\d+)?$/i.test(q.replace(/\s*\/\s*/g, '/'))) change({ nummer: q });
+  else if (q) search();
 }
 
 async function accept() {
@@ -699,14 +685,13 @@ function dragEnd() {
   document.querySelectorAll('.over').forEach((el) => el.classList.remove('over'));
 }
 
-/** Gezogene Karte in Fach c (-1: Ablage). Lag dort eine Karte, tauschen die beiden (kam die gezogene aus der Ablage,
- *  geht die andere dorthin). */
+/** Gezogene Karte in Fach c. Lag dort eine Karte, tauschen die beiden. */
 async function dropCard(ev, c) {
   ev.preventDefault();
   const i = S.dragCard;
   dragEnd();
   if (i == null || S.place[i] === c) return;
-  const at = S.place.slice(), j = c >= 0 ? at.indexOf(c) : -1;
+  const at = S.place.slice(), j = at.indexOf(c);
   if (j >= 0) at[j] = at[i];
   at[i] = c;
   if (await act(() => api('faecher', { seite: S.page.id, faecher: at }))) { S.card = i; await openPage(S.page.id, true); }
@@ -890,7 +875,7 @@ document.addEventListener('keydown', (ev) => {
   const move = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[ev.key];
   if (move && n) {
     ev.preventDefault();
-    const slots = S.place.map((c, i) => [c < 0 ? 1e6 + i : c, i]).sort((a, b) => a[0] - b[0]);  // die Ablage zuletzt
+    const slots = S.place.map((c, i) => [c, i]).sort((a, b) => a[0] - b[0]);
     const pos = slots.findIndex((s) => s[1] === S.card);
     const cur = slots[pos][0], target = cur + move;
     let best = slots[pos];

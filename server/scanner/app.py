@@ -590,13 +590,13 @@ class Scanner:
             return {'i': j}
 
     def set_slots(self, page_id, faecher):
-        """PC: Karten im Raster verschoben -> je Karte ihr Fach (Reihe für Reihe ab 0), -1: in der Ablage neben dem
-        Raster. Die Karten bleiben auf der Seite, auch in der Ablage; ins Sheet geht das Fach nicht (nur der Ordner)."""
+        """PC: Karten im Raster verschoben oder getauscht -> je Karte ihr Fach (Reihe für Reihe ab 0). Ins Sheet geht
+        das Fach nicht (nur der Ordner)."""
         with self.lock:
             page = self._editable(page_id)
             f = [int(x) for x in faecher]
             placed = [x for x in f if x >= 0]
-            if (len(f) != len(page['karten']) or min(f, default=0) < -1 or max(f, default=0) >= MAX_FACH
+            if (len(f) != len(page['karten']) or min(f, default=0) < 0 or max(f, default=0) >= MAX_FACH
                     or len(set(placed)) != len(placed)):
                 raise Fehler('Die Anordnung passt nicht mehr zur Seite. Bitte die Seite neu öffnen.')
             for card, x in zip(page['karten'], f):
@@ -628,7 +628,8 @@ class Scanner:
         if num.get('total'):
             hits = [i for i in hits if card['kandidaten'][i].get('official') == num['total']] or hits
         if not hits:
-            raise Fehler('Keine Karte mit diesem Bild hat die Nummer %s. Bitte über „Suchen“ wählen.' % text)
+            raise Fehler('Keine Karte mit diesem Bild hat die Nummer %s. Mit dem Namen davor (z. B. Glurak %s) sucht der '
+                         'Scanner bei tcgdex.' % (text, text))
         card.update(wahl=hits[0], eigene=None, unsicher=False, nummerEingabe=str(text).strip())
         best = card['kandidaten'][hits[0]]
         return '%s %s/%s aus %s' % (best['name'], best['localId'], best.get('official') or '?', best['setName'])
