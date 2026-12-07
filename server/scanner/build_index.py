@@ -114,7 +114,7 @@ def update(embed, get=get_json, fetch=get_image, path=INDEX, batch=32, deadline=
                 meta += [c for c, _ in ok]
                 added += len(ok)
             done = min(i + batch, len(todo))
-            if n % 20 == 19 or done == len(todo):  # Zwischenstand: ein Abbruch verliert höchstens 20 Runden
+            if added and (n % 20 == 19 or done == len(todo)):  # Zwischenstand: ein Abbruch verliert höchstens 20 Runden
                 save({'vectors': np.vstack([v for v in vecs if v.size]), 'meta': meta}, path)
                 log.info('%d von %d neuen Karten', done, len(todo))
     if added and done < len(todo):

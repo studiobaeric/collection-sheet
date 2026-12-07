@@ -427,7 +427,7 @@ def test_measure_scans_every_photo_in_a_folder_like_the_app(tmp_path, reader, mo
     assert any('liste.txt' in line and 'übersprungen' in line for line in lines)
     assert any('b.jpg: 9 Karten' in line for line in lines)
     steps = res[1]['steps']
-    assert set(steps) == {'bildvergleich', 'nummer', 'rest'} and steps['nummer'] > 0
+    assert set(steps) == {'bildvergleich', 'nummer', 'rest'} and abs(sum(steps.values()) - res[1]['seconds']) < 0.3
     # wie die App: lange Seite höchstens 3000 Pixel, kleine Fotos bleiben
     assert measure.app_photo(np.zeros((4000, 2000, 3), np.uint8)).shape[:2] == (3000, 1500)
     assert measure.app_photo(cards[0]).shape == cards[0].shape

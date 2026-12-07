@@ -5,7 +5,10 @@ umrechnen, mit allen Kartenbildern im Index vergleichen (Kosinus), dann die gele
 RapidOCR) als Prüfung: Neuauflagen mit gleichem Motiv unterscheiden sich nur in Nummer und Set.
 """
 import base64
+import os
 import re
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import cv2
 import numpy as np
@@ -201,7 +204,9 @@ class NumberReader:
         from rapidocr_onnxruntime import RapidOCR
         # Text suchen in Streifengröße und ohne Drehprüfung (die Karte ist schon gerade). Von sich aus bläst RapidOCR den
         # flachen Streifen auf 736 Pixel Höhe auf: auf Erics HD-Fotos 4-mal so langsam und 5 von 55 Nummern weniger richtig.
-        self.ocr = RapidOCR(det_limit_type='max', det_limit_side_len=960, use_cls=False)
+        # Ein Thread je Karte, scan liest alle Karten gleichzeitig: Viele Threads je Karte bremsten die kleinen Modelle auf
+        # Erics PC mit 24 Kernen (1,2 s pro Karte).
+        self.ocr = RapidOCR(det_limit_type='max', use_cls=False, intra_op_num_threads=1)
 
     def __call__(self, card):
         strip = crop_box(card, NUMBER_BOX)
@@ -270,16 +275,23 @@ def thumb(card, width=160):
     return base64.b64encode(cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1]).decode('ascii')
 
 
-def scan(img, index, embed, read_number, top=3):
-    """Foto (BGR) -> [{crop, number, candidates}] in Lesereihenfolge. index: {'vectors': (N, D), 'meta': [..]}"""
+def scan(img, index, embed, read_number, top=3, times=None):
+    """Foto (BGR) -> [{crop, number, candidates}] in Lesereihenfolge. index: {'vectors': (N, D), 'meta': [..]}
+    times: dict, bekommt die Sekunden je Schritt (bildvergleich, nummer, rest)"""
+    t0 = time.perf_counter()
     quads = find_cards(img)
     if quads:
         cards = [warp(img, q) for q in quads]
     else:  # nichts gefunden: das ganze Foto als eine Karte (Foto einer einzelnen Karte bis zum Rand)
         cards = [cv2.resize(img, (WARP_W, WARP_H), interpolation=cv2.INTER_AREA)]
+    t1 = time.perf_counter()
     sims = vectors(embed, cards) @ index['vectors'].T
-    out = []
-    for card, s in zip(cards, sims):
-        text, number = read_number(card)
-        out.append({'crop': thumb(card), 'number': text.strip(), 'candidates': rank(s, index['meta'], number, top)})
+    t2 = time.perf_counter()
+    with ThreadPoolExecutor(min(len(cards), os.cpu_count() or 1)) as pool:
+        numbers = list(pool.map(read_number, cards))
+    t3 = time.perf_counter()
+    out = [{'crop': thumb(card), 'number': text.strip(), 'candidates': rank(s, index['meta'], number, top)}
+           for card, s, (text, number) in zip(cards, sims, numbers)]
+    if times is not None:
+        times.update(bildvergleich=t2 - t1, nummer=t3 - t2, rest=t1 - t0 + time.perf_counter() - t3)
     return out

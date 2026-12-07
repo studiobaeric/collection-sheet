@@ -31,23 +31,8 @@ def app_photo(img):
     return cv2.imdecode(cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 85])[1], cv2.IMREAD_COLOR)
 
 
-class Stopwatch:
-    """Schritt der Erkennung (Bildvergleich, Nummer lesen), der seine Sekunden mitzählt"""
-
-    def __init__(self, step):
-        self.step, self.secs = step, 0.0
-
-    def __call__(self, *args):
-        t = time.perf_counter()
-        try:
-            return self.step(*args)
-        finally:
-            self.secs += time.perf_counter() - t
-
-
 def measure(folder, index, embed, read_number, say=print):
     """Alle Fotos im Ordner, nach Namen sortiert -> [{photo, seconds, steps, cards}]"""
-    embed, read_number = Stopwatch(embed), Stopwatch(read_number)
     out = []
     for name in sorted(os.listdir(folder)):
         path = os.path.join(folder, name)
@@ -57,19 +42,17 @@ def measure(folder, index, embed, read_number, say=print):
             say('%s: kein lesbares Foto, übersprungen' % name)
             continue
         img = app_photo(img)
-        t0, e0, n0 = time.perf_counter(), embed.secs, read_number.secs
-        cards = vision.scan(img, index, embed, read_number, top=TOP)
+        t0, steps = time.perf_counter(), {}
+        cards = vision.scan(img, index, embed, read_number, top=TOP, times=steps)
         secs = time.perf_counter() - t0
-        model, number = embed.secs - e0, read_number.secs - n0  # Rest: Karten finden, ausschneiden, Index durchsuchen
         say('%s: %d Karten in %.1f s (Bildvergleich %.1f s, Nummer %.1f s, Rest %.1f s)'
-            % (name, len(cards), secs, model, number, secs - model - number))
+            % (name, len(cards), secs, steps['bildvergleich'], steps['nummer'], steps['rest']))
         for n, c in enumerate(cards, 1):
             best = c['candidates'][0]
             say('  %d. %s, %s %s (%s), Ähnlichkeit %.2f%s' % (n, best['name'], best['setName'], best['localId'],
                 best['id'], best['score'], ', Nummer passt' if best['numberMatch'] else ''))
         out.append({'photo': name, 'seconds': round(secs, 1), 'cards': cards,
-                    'steps': {'bildvergleich': round(model, 1), 'nummer': round(number, 1),
-                              'rest': round(secs - model - number, 1)}})
+                    'steps': {k: round(v, 1) for k, v in steps.items()}})
     return out
 
 
