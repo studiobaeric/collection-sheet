@@ -89,7 +89,7 @@ jobs:
       - name: Abhängigkeiten
         run: pip install -r requirements.txt pyinstaller==6.22.3
       - name: Kartenscanner.exe bauen
-        run: pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime kartenscanner.py
+        run: pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime --add-data scanner/static:scanner/static kartenscanner.py
       - name: Mit einer echten Karte prüfen (Ordner mit Umlaut)
         env:
           DATA_DIR: ${{ runner.temp }}/kartendaten
@@ -107,6 +107,25 @@ jobs:
           if info['complete']:  # halb gebaute Datenbank: Furret ist vielleicht noch nicht drin
               assert best['id'] == 'swsh3-136', best
           EOF
+      - name: Als Kartenscanner starten (PC-Seite, Handy-Seite, Erkennung bereit)
+        env:
+          DATA_DIR: ${{ runner.temp }}/kartendaten
+        run: |
+          ./dist/Kartenscanner.exe --ohne-browser > "$RUNNER_TEMP/scanner.log" 2>&1 &
+          state() { curl -sf -X POST -H 'X-Kartenscanner: 1' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8770/api/zustand; }
+          ok=''
+          for i in $(seq 1 90); do
+            if state | grep -q '"bereit": true'; then ok=1; break; fi
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/scanner.log"
+          test -n "$ok"
+          curl -sSf http://127.0.0.1:8770/ | grep -q 'Kartenscanner'
+          curl -sSf http://127.0.0.1:8770/qr.svg | grep -q '<svg'
+          curl -sSfk https://127.0.0.1:8771/ | grep -q 'Kartenscanner'
+          curl -sSfk -o /dev/null https://127.0.0.1:8771/ca.crt
+          test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://127.0.0.1:8771/api/start)" = 403
+          taskkill //F //T //IM Kartenscanner.exe || true
       - uses: actions/upload-artifact@v4
         with:
           name: Kartenscanner-windows

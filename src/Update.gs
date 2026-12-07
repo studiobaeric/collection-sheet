@@ -640,8 +640,7 @@ function updTakeoverRun_(url) {
     const have = extraNames_();
     settingsSetMany_({
       VIEW_EXTRAS: JSON.stringify((Array.isArray(extras) ? extras : []).map(String).filter(function (n) { return have.indexOf(n) >= 0; })),
-      PRERELEASES: st.map.PRERELEASES === '1' ? '1' : '',
-      SCAN_URL: st.map.SCAN_URL || settingGet_('SCAN_URL') // Adresse der Kartenerkennung (#19)
+      PRERELEASES: st.map.PRERELEASES === '1' ? '1' : ''
     });
     setupSheets_(ss, true, step);
     showDashboard_(); // die übernommene Tabelle startet im Dashboard (#28)

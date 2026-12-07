@@ -4493,7 +4493,7 @@ function importUndo(nr, decisions) {
         r[COL.fp] = '';
         r[COL.key] = entryKey_(r);
         r[COL.changed] = now;
-        const j = storeFindHand_(st, r[COL.key], c.i);
+        const j = storeFindHand_(st, r[COL.key], c.i, ordnerOf_(st, r));
         if (j >= 0) {
           const t = st.rows[j];
           t[COL.count] = (Number(t[COL.count]) || 0) + (Number(r[COL.count]) || 0);
@@ -4521,7 +4521,7 @@ function importUndo(nr, decisions) {
           const k = Math.min(rest, Number(r[COL.count]) || 0);
           if (k <= 0) return;
           const key = entryKey_(r);
-          let j = storeFindHand_(st, key, i);
+          let j = storeFindHand_(st, key, i, ordnerOf_(st, r));
           if (j < 0) {
             const h = r.slice();
             h[COL.eid] = newEid_();

@@ -1,6 +1,8 @@
 # Kartenscanner
 
-Der Kartenscanner erkennt Pokémon-Karten auf Fotos von Ordnerseiten (bis zu 9 Karten, #19). Er läuft als Programm auf einem Windows-PC. Später fotografierst du mit dem Handy über eine Seite, die der PC im Heimnetz anbietet, und fügst die erkannten Karten von dort aus deiner Tabelle hinzu (#70). Im Moment misst er nur, wie gut er trifft (#69).
+Mit dem Kartenscanner fotografierst du deine Ordnerseiten mit dem Handy, und der PC erkennt die Karten darauf (#19, #70). Du prüfst jede Seite am PC und übernimmst sie mit einem Klick in deine Tabelle. Er merkt sich deine Ordner mit allen Seiten: In der Tabelle steht bei jedem Exemplar, in welchem Ordner es steckt.
+
+Der Kartenscanner ist ein Programm für Windows. Das Handy braucht keine App: Es öffnet eine Seite, die der PC im Heimnetz anbietet. Fotos und Ordnerseiten bleiben auf dem PC, ins Sheet geht nur, welche Karte in welchem Ordner ist.
 
 So erkennt er die Karten:
 
@@ -8,14 +10,61 @@ So erkennt er die Karten:
 2. **Bild vergleichen:** DINOv2 (Meta, Apache 2.0) rechnet die ganze Karte und das Motiv in Zahlenvektoren um. Diese werden mit den Vektoren aller englischen Karten von tcgdex verglichen. Das Motiv ist auf deutschen und englischen Karten gleich, und die tcgdex-IDs gelten für alle Sprachen.
 3. **Nummer prüfen:** Die Texterkennung liest die Nummer unten auf der Karte (z. B. „136/189“). Bei Neuauflagen mit gleichem Motiv entscheidet die Nummer. Dafür laufen die PP-OCR-Modelle von PaddleOCR (Apache 2.0) über RapidOCR.
 
-Holo und Reverse Holo erkennt er nicht. Gerechnet wird nur auf dem Prozessor.
+Holo und Reverse Holo erkennt er nicht, die Variante stellst du am PC ein. Gerechnet wird nur auf dem Prozessor.
+
+## Einrichten (einmal)
+
+1. Auf GitHub unter **Actions > Kartendaten** den neuesten grünen Lauf öffnen und unten das Artefakt **Kartenscanner-windows** herunterladen. Die ZIP-Datei entpacken, darin steckt `Kartenscanner.exe`. Lege sie an einen festen Platz, z. B. auf den Desktop.
+2. Die exe per Doppelklick starten. Windows warnt vor einem unbekannten Herausgeber, weil die exe nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
+3. Fragt die Windows-Firewall, ob der Kartenscanner ins Netzwerk darf: **Private Netzwerke** anhaken und **Zugriff zulassen**. Sonst erreicht ihn das Handy nicht.
+4. Beim ersten Start lädt er die Kartendaten von GitHub, etwa 410 MB. Danach lädt er nur noch, was sich geändert hat. Im Browser öffnet sich die Seite des Kartenscanners (`http://127.0.0.1:8770`). Das schwarze Fenster bleibt offen, solange du scannst. Schließen beendet den Kartenscanner.
+5. **Mit dem Sheet verbinden:** In deiner Tabelle **Pokémon > Kartenscanner verbinden** öffnen und den Schritten dort folgen. Du legst in Apps Script eine eigene Bereitstellung an (Web-App, Ausführen als **Ich**, Zugriff **Jeder**), fügst ihre URL ein und klickst **Speichern und testen**. Den Verbindungscode, den der Dialog dann zeigt, kopierst du auf der Seite des Kartenscanners ins Feld oben und klickst **Verbinden**.
+6. **Handy verbinden:** Auf der Seite des Kartenscanners **Handy verbinden** öffnen. Das Handy muss im selben WLAN sein wie der PC. Den QR-Code mit der Handy-Kamera scannen. Beim ersten Mal warnt das Handy, die Verbindung sei nicht sicher, weil der PC ein eigenes Zertifikat hat: in Chrome **Erweitert > Weiter zu …**, auf dem iPhone **Details einblenden > diese Website besuchen**. Dann die Kamera erlauben. Startet die Kamera nicht, auf der Handy-Seite einmal das Zertifikat installieren (Anleitung unter **Warnung abschalten**) oder mit **Kamera-App** fotografieren.
+
+## Scannen
+
+Auf dem Handy wählst du, was du fotografierst:
+
+- **Neuen Ordner scannen:** Name, Ort (wo der Ordner steht) und Fächer pro Seite (4, 9 oder 12).
+- **Ordner aktualisieren:** einzelne Seiten (der PC erkennt an den Karten, welche Seite es ist) oder der ganze Ordner. Beim ganzen Ordner zeigt das Handy am Ende, welche Seiten noch fehlen.
+- **Karten ohne Ordner scannen:** einzelne Karten, z. B. aus einer Kiste.
+
+Der Schalter **Vorhandene Karten ohne Ordner zuordnen** (an): Hast du eine Karte schon in der Sammlung, aber ohne Ordner, bekommt dieses Exemplar den Ordner, statt dass ein neues dazukommt. Zustand, Sprache und eigener Preis bleiben.
+
+Halte das Handy ruhig über die Seite. Grüne Rahmen zeigen die gefundenen Karten. Steht das Bild eine Sekunde still, löst das Handy von selbst aus. Unten erscheint jede Seite als kleines Bild. Antippen öffnet sie: neu aufnehmen, löschen oder beim Aktualisieren die Seite im Ordner wählen. Am Ende **Fertig**.
+
+Am PC erscheint jede Seite, sobald sie erkannt ist. Links das Foto, rechts die erkannten Karten an ihrem Platz. Klick auf eine Karte zeigt den Ausschnitt neben dem Treffer, die gelesene Nummer und andere Treffer (Tasten 1 bis 9). Passt keiner, findet **Suchen** die Karte wie „Hinzufügen“ in der Tabelle. Variante, Zustand und Sprache stellst du je Karte ein, **Weglassen** lässt eine Karte aus. Orange markierte Karten sind unsicher, bitte vergleichen. Mit den Pfeiltasten wechselst du die Karte, **Enter** übernimmt die Seite ins Sheet.
+
+Beim Aktualisieren gleicht der PC erst beim **Abschluss** den ganzen Ordner ab. Karten, die nicht mehr im Ordner sind, kannst du ohne Ordner behalten (vorgewählt) oder aus der Sammlung entfernen, für alle auf einmal oder je Karte.
+
+## Was im Sheet ankommt
+
+- Jedes Exemplar bekommt den Namen seines Ordners in der Spalte **Ordner** im versteckten Blatt Daten. Sammlung und Suche zeigen ihn noch nicht (#73). Seiten und Fächer kennt nur der PC.
+- Neue Karten kommen wie beim Hinzufügen in der Seitenleiste dazu: deutsche Daten (sonst englische), Bild, Preis.
+- Exemplare werden nur innerhalb desselben Ordners zusammengelegt. Ein Exemplar, das du in der Seitenleiste hinzufügst, hat keinen Ordner.
+- Hat sich die Sammlung inzwischen geändert (z. B. am Handy in der Web-App), lehnt das Sheet eine Seite ab, statt etwas Falsches zu schreiben. Dann die Seite am PC noch einmal übernehmen.
+
+## Sicherheit
+
+- Die Seite am PC antwortet nur auf dem PC selbst. Die Handy-Seite braucht den Schlüssel aus dem QR-Code und läuft verschlüsselt (HTTPS) mit einem eigenen Zertifikat, das nur für die Adressen deines PCs gilt.
+- Der Verbindungscode ist wie ein Passwort für deine Sammlung: Wer ihn hat, kann sie ändern. Nicht weitergeben. Einen neuen bekommst du im Dialog mit **Neuen Code erzeugen**, der alte gilt dann nicht mehr.
+- Die Bereitstellung für den Kartenscanner steht auf Zugriff „Jeder“. Ohne den Code liest und ändert darüber niemand etwas, und sie zeigt keine Seite. Deine Bereitstellung fürs Handy bleibt, wie sie ist.
+
+## Nach „Neue Version holen“
+
+Die neue Tabelle hat ein eigenes Skript. Dort wieder **Pokémon > Kartenscanner verbinden** (neue Bereitstellung) und den neuen Verbindungscode am PC einfügen. Die alte Tabelle lehnt den Kartenscanner ab und sagt das auch. Deine Ordner und Seiten auf dem PC bleiben.
+
+## Wenn etwas nicht geht
+
+- **Die Handy-Seite lädt nicht:** Handy und PC im selben WLAN? Gast-WLANs trennen die Geräte oft. In Windows das WLAN als privates Netzwerk einstellen und in der Windows-Firewall dem Kartenscanner den Zugriff in privaten Netzwerken erlauben (**Windows-Sicherheit > Firewall- und Netzwerkschutz > Zugriff von Apps durch die Firewall zulassen**).
+- **„Ist die Bereitstellung auf Zugriff „Jeder“ gestellt?“:** In Apps Script unter **Bereitstellen > Bereitstellungen verwalten** die Bereitstellung des Kartenscanners prüfen (Ausführen als **Ich**, Zugriff **Jeder**).
+- **„Der Verbindungscode passt nicht (mehr)“:** Im Sheet **Pokémon > Kartenscanner verbinden** öffnen, den Code kopieren und am PC neu einfügen.
+- **„Port … ist belegt“:** Der Kartenscanner läuft schon (schwarzes Fenster suchen).
+- Ordner, Seiten und Fotos liegen unter `%LOCALAPPDATA%\Kartenscanner\scanner`, die Kartendaten daneben.
 
 ## Trefferquote messen
 
-1. Auf GitHub unter **Actions > Kartendaten** den neuesten grünen Lauf öffnen und unten das Artefakt **Kartenscanner-windows** herunterladen. Darin steckt `Kartenscanner.exe`.
-2. Die exe per Doppelklick starten. Windows warnt vor einem unbekannten Herausgeber, weil die exe nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
-3. Beim ersten Start lädt sie die Kartendaten von GitHub, etwa 410 MB. Danach lädt sie nur noch, was sich geändert hat.
-4. Den Ordner mit deinen Fotos in das Fenster ziehen und Enter drücken.
+Den Ordner mit deinen Fotos im Explorer auf die `Kartenscanner.exe` ziehen (nicht ins Fenster). Statt des Scanners startet dann die Messung (#69).
 
 Je Foto nennt sie die gefundenen Karten mit dem besten Treffer. Alles Weitere schreibt sie in `ergebnis.json` im Fotoordner: je Karte den Ausschnitt, den gelesenen Text am unteren Rand und die zehn besten Treffer, je Foto die Dauer, aufgeteilt in Bildvergleich, Nummer lesen und Rest. Die Fotos werden dafür wie später am Handy auf 3000 Pixel verkleinert.
 
@@ -44,4 +93,4 @@ uv pip install -r requirements.txt pytest pillow
 python -m pytest tests
 ```
 
-Ohne exe messen: `python -m scanner.measure ~/Bilder/Testfotos`. Die Kartendaten landen dabei unter `~/.local/share/kartenscanner` (oder in `DATA_DIR`).
+Ohne exe starten: `python -m scanner.app` (Kartenscanner) oder `python -m scanner.measure ~/Bilder/Testfotos` (Messung). Die Kartendaten landen dabei unter `~/.local/share/kartenscanner` (oder in `DATA_DIR`).

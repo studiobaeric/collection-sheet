@@ -67,10 +67,12 @@ def ask_folder():
 
 
 def main(argv):
-    asked = not argv  # per Doppelklick gestartet: Fenster am Ende offen lassen
     code = run(argv)
-    if asked:
-        input('\nEnter drücken zum Schließen.')
+    if len(argv) < 2:  # Ordner auf die exe gezogen (oder ohne Ordner gestartet): Fenster am Ende offen lassen
+        try:
+            input('\nEnter drücken zum Schließen.')
+        except (EOFError, OSError):  # ohne Konsole (Tests, CI)
+            pass
     return code
 
 

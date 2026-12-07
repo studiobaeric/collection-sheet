@@ -483,24 +483,25 @@ t.section('Abbruch und Fortsetzen');
 // 6. Zurücknehmen: Vorschau, Entscheidungen, Ausführen
 // ---------------------------------------------------------------------------
 t.section('Zurücknehmen: Vorschau');
+// Zusatzspalte „Notiz“: Eine Spalte „Ordner“ legt seit 1.3.0 nur Exemplare desselben Ordners zusammen (#70, test_scanner)
 {
   const env = mkEnv();
   const c = env.ctx;
-  const cfg = { form: 'liste', extras: [{ col: 6, name: 'Ordner', show: true }] };
+  const cfg = { form: 'liste', extras: [{ col: 6, name: 'Notiz', show: true }] };
   seed(env, {
     cfg: cfg,
     items: [
-      clear('fpA', 3, GLURAK, { cond: 'NM', extras: { Ordner: 'A' } }),
+      clear('fpA', 3, GLURAK, { cond: 'NM', extras: { Notiz: 'A' } }),
       clear('fpB', 1, GLURAK_REV, { cond: 'NM' }),
       decided('fpF', 1, 'frei', FREE, { variant: 'normal', price: 1.5 }),
       clear('fpZ', 2, BASE),
-      clear('fpN', 1, NOPRICE, { extras: { Ordner: 'A' } }),
+      clear('fpN', 1, NOPRICE, { extras: { Notiz: 'A' } }),
       clear('fpU', 1, MEWTWO_EN)
     ]
   });
   env.uiCall('importCommit');
-  t.eq('Zusatzspalte angelegt und gezeigt', [c.extraNames_(), c.getViewExtras_()], [['Ordner'], ['Ordner']]);
-  t.eq('spalte im Protokoll', protoOf(env, 1).filter(p => p.Typ === 'spalte').map(p => JSON.parse(p.Daten).name), ['Ordner']);
+  t.eq('Zusatzspalte angelegt und gezeigt', [c.extraNames_(), c.getViewExtras_()], [['Notiz'], ['Notiz']]);
+  t.eq('spalte im Protokoll', protoOf(env, 1).filter(p => p.Typ === 'spalte').map(p => JSON.parse(p.Daten).name), ['Notiz']);
   const R = fp => rowBy(env, r => r.fp === fp && r.origin === 'Import 1');
   const eidA = R('fpA').eid, eidB = R('fpB').eid, eidF = R('fpF').eid, eidZ = R('fpZ').eid, eidN = R('fpN').eid, eidU = R('fpU').eid;
 
@@ -510,7 +511,7 @@ t.section('Zurücknehmen: Vorschau');
   const gF = c.groupKey_({ id: '', name: 'Pikachu Promo', setName: 'Black Star', localId: '012', variant: 'normal', version: '' });
   env.uiCall('linkFreeGroup', gF, 'swsh3-136', 'de', 'base');
   env.uiCall('setGroupOwnPrice', 'base1-4|holo|', '4,20');
-  env.uiCall('editEntry', eidN, { extras: { Ordner: 'B' } });
+  env.uiCall('editEntry', eidN, { extras: { Notiz: 'B' } });
   env.uiCall('adjustEntry', eidU, -1); // verkauft: Anzahl 0, handentfernt
   // Hand-Zeile mit demselben Schlüssel wie das abgespaltene Exemplar
   const hand = env.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'base', condition: 'EX', qty: 1 });
@@ -523,7 +524,7 @@ t.section('Zurücknehmen: Vorschau');
   t.eq('Vorschau: aufgeteilt', ch[split.eid].changes, ['Aufgeteilt', 'Zustand NM → EX']);
   t.eq('Vorschau: verknüpft', ch[eidF].changes, ['Mit tcgdex-Karte verknüpft']);
   t.eq('Vorschau: eigener Preis', ch[eidZ].changes, ['Eigener Preis ohne → 4,20 €']);
-  t.eq('Vorschau: Zusatzwert', ch[eidN].changes, ['Zusatzwert Ordner: A → B']);
+  t.eq('Vorschau: Zusatzwert', ch[eidN].changes, ['Zusatzwert Notiz: A → B']);
   t.eq('Vorschau: Zahlen (A unverändert, U mit 0 ohne Frage)', pv.counts, { loeschen: 2, zurueck: 0, fehlt: 0, bleiben: 0 }); // bleiben: Review DATA-6
   t.eq('Vorschau: Titel/Unterzeile/Anzahl', [ch[eidB].title, ch[eidB].sub, ch[eidB].count], ['Glurak', 'Flammende Finsternis · 025/189 · Reverse Holo · DE LP', 1]);
   t.eq('Vorschau: sonst', [pv.sourceName, pv.laterSameSource, pv.newTerms], ['Pokemon Ordner', [], []]);
@@ -550,9 +551,9 @@ t.section('Zurücknehmen: Vorschau');
   t.eq('verknüpfte Karte bleibt als Hand', [rf.origin, rf.fp, rf.id, rf.key, rf.ownPrice], ['Hand', '', 'swsh3-136', 'swsh3-136|normal|||DE', 1.5]);
   // N (swsh3-136, gleicher Schlüssel wie die verknüpfte Karte) wird beim Behalten in diese Hand-Zeile eingerechnet,
   // sein Zusatzwert füllt das leere Feld
-  t.eq('N in dieselbe Hand-Zeile eingerechnet, Zusatzwert übernommen', [!rowBy(env, r => r.eid === eidN), rf.count, rf.extras.Ordner], [true, 2, 'B']);
+  t.eq('N in dieselbe Hand-Zeile eingerechnet, Zusatzwert übernommen', [!rowBy(env, r => r.eid === eidN), rf.count, rf.extras.Notiz], [true, 2, 'B']);
   t.ok('B, Z, A, U gelöscht', ![eidA, eidB, eidZ, eidU].some(e => rowBy(env, r => r.eid === e)));
-  t.eq('Zusatzspalte bleibt (N hat noch einen Wert)', c.extraNames_(), ['Ordner']);
+  t.eq('Zusatzspalte bleibt (N hat noch einen Wert)', c.extraNames_(), ['Notiz']);
   t.eq('handentfernt bleibt', env.proto().filter(p => p.Typ === 'handentfernt').length, handentferntBefore);
   const imp = importeRow(env, 1);
   t.eq('Importe: zurückgenommen', imp.Status, 'zurückgenommen');

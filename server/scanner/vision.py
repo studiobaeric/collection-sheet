@@ -5,6 +5,7 @@ umrechnen, mit allen Kartenbildern im Index vergleichen (Kosinus), dann die gele
 RapidOCR) als Prüfung: Neuauflagen mit gleichem Motiv unterscheiden sich nur in Nummer und Set.
 """
 import base64
+import difflib
 import os
 import re
 import time
@@ -215,6 +216,64 @@ class NumberReader:
         text = ' '.join(r[1] for r in res or [])
         return text, parse_number(text)
 
+    def lang(self, card):
+        """Sprache der Karte aus dem Text der Attacken -> 'DE', 'EN', … oder '' (nicht erkannt)"""
+        res, _ = self.ocr(crop_box(card, LANG_BOX))
+        return guess_lang(' '.join(r[1] for r in res or []))
+
+
+# ---------------------------------------------------------------------------
+# Sprache der Karte
+# ---------------------------------------------------------------------------
+
+LANG_BOX = (0.0, 0.50, 1.0, 0.90)  # Attacken, Schwäche, Rückzug: Text in der Sprache der Karte (etwa 0,5 s je Karte)
+# Häufige Wörter auf Karten, ohne Akzente und Umlaute (die OCR liest „Schwäche“ meist als „Schwache“)
+_LANG_WORDS = {
+    'DE': 'wirf munze munzen schwache resistenz ruckzug gegner gegners deines deiner deinen deine attacke kopf zahl '
+          'ablagestapel fahigkeit schadenspunkte schadenspunkt schadensmarken bank aktive aktiven ziehe lege jetzt',
+    'EN': 'weakness resistance retreat flip coin coins heads tails damage your opponent opponents attack discard '
+          'ability this each does card cards if',
+    'FR': 'faiblesse retraite degats lancez piece pieces votre adversaire face pile defaussez attaque talent carte cette',
+    'IT': 'debolezza resistenza ritirata danni lancia moneta testa croce avversario tuo tuoi carta attacco abilita',
+    'ES': 'debilidad resistencia retirada dano danos lanza moneda cara cruz rival tus carta ataque habilidad este',
+    'PT': 'fraqueza recuo dano jogue moeda coroa oponente seu sua carta ataque habilidade este',
+    'NL': 'zwakte weerstand terugtrekken schade gooi munt kop tegenstander jouw kaart aanval',
+    'PL': 'slabosc odpornosc wycofanie obrazen rzuc moneta orzel reszka przeciwnika twoj karta atak',
+}
+_WORD_LANGS = {}
+for _k, _v in _LANG_WORDS.items():
+    for _w in _v.split():
+        _WORD_LANGS.setdefault(_w, set()).add(_k)
+_LONG_WORDS = [w for w in _WORD_LANGS if len(w) >= 5]
+_FOLD = str.maketrans('äöüßàáâãçèéêëìíîïñòóôõùúûýłńśźżąęć', 'aousaaaaceeeeiiiinoooouuuylnszzaec')
+_SIMPLIFIED = set('这伤弃对宝击电场将给')  # nur in vereinfachtem Chinesisch (chinesische Drucke wie CSV8C)
+
+
+def guess_lang(text):
+    """OCR-Text -> Sprachcode wie im Sheet (LANGS) oder ''. Verlesene Wörter („Ruckxug“) zählen, wenn sie einem
+    bekannten fast gleichen. Die OCR liest chinesische Schrift, japanische Kana kaum: Japanisch erkennt sie an Kana
+    oder „抵抗力“ ohne vereinfachte Zeichen. Einzelne Schriftzeichen liest sie auch aus Energiesymbolen, deshalb
+    zählen erst mehrere."""
+    t = str(text or '')
+    score = dict.fromkeys(_LANG_WORDS, 0)
+    for w in re.findall(r'[a-z]+', t.lower().translate(_FOLD)):
+        langs = _WORD_LANGS.get(w)
+        if langs is None and len(w) >= 5:
+            near = difflib.get_close_matches(w, _LONG_WORDS, n=1, cutoff=0.8)
+            langs = _WORD_LANGS[near[0]] if near else None
+        for k in langs or ():
+            score[k] += 1
+    best = max(score, key=score.get)
+    if score[best] >= 2 and sorted(score.values())[-2] < score[best]:
+        return best
+    kana = len(re.findall(r'[\u3040-\u30ff]', t))
+    han = len(re.findall(r'[\u4e00-\u9fff]', t))
+    if len(re.findall(r'[\uac00-\ud7af]', t)) >= 4:
+        return 'KO'
+    if kana + han >= 4:
+        return 'JP' if kana >= 2 or ('抵抗力' in t and not _SIMPLIFIED & set(t)) else 'ZH'
+    return ''
+
 
 # ---------------------------------------------------------------------------
 # Vergleichen
@@ -275,23 +334,39 @@ def thumb(card, width=160):
     return base64.b64encode(cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1]).decode('ascii')
 
 
-def scan(img, index, embed, read_number, top=3, times=None):
-    """Foto (BGR) -> [{crop, number, candidates}] in Lesereihenfolge. index: {'vectors': (N, D), 'meta': [..]}
-    times: dict, bekommt die Sekunden je Schritt (bildvergleich, nummer, rest)"""
+def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lang=None):
+    """Foto (BGR) -> [{crop, quad, number, candidates[, lang]}] in Lesereihenfolge. index: {'vectors': (N, D), 'meta': [..]}
+    quad: Ecken der Karte im Foto, als Anteil von Breite und Höhe. whole: ohne gefundene Karte das ganze Foto als eine
+    Karte nehmen (Foto einer einzelnen Karte bis zum Rand); sonst bleibt die Liste leer (leere Ordnerseite).
+    read_lang: liest zusätzlich die Sprache (NumberReader.lang). times: dict, bekommt die Sekunden je Schritt
+    (bildvergleich, nummer, rest)"""
     t0 = time.perf_counter()
+    h, w = img.shape[:2]
     quads = find_cards(img)
     if quads:
         cards = [warp(img, q) for q in quads]
-    else:  # nichts gefunden: das ganze Foto als eine Karte (Foto einer einzelnen Karte bis zum Rand)
+    elif whole:
+        quads = [np.float32([[0, 0], [w, 0], [w, h], [0, h]])]
         cards = [cv2.resize(img, (WARP_W, WARP_H), interpolation=cv2.INTER_AREA)]
-    t1 = time.perf_counter()
-    sims = vectors(embed, cards) @ index['vectors'].T
-    t2 = time.perf_counter()
-    with ThreadPoolExecutor(min(len(cards), os.cpu_count() or 1)) as pool:
-        numbers = list(pool.map(read_number, cards))
-    t3 = time.perf_counter()
-    out = [{'crop': thumb(card), 'number': text.strip(), 'candidates': rank(s, index['meta'], number, top)}
-           for card, s, (text, number) in zip(cards, sims, numbers)]
+    else:
+        cards = []
+    out = []
+    t1 = t2 = t3 = time.perf_counter()
+    if cards:
+        sims = vectors(embed, cards) @ index['vectors'].T
+        t2 = time.perf_counter()
+
+        def read(card):
+            return read_number(card), read_lang(card) if read_lang else None
+        with ThreadPoolExecutor(min(len(cards), os.cpu_count() or 1)) as pool:
+            reads = list(pool.map(read, cards))
+        t3 = time.perf_counter()
+        for card, q, s, ((text, number), lang) in zip(cards, quads, sims, reads):
+            c = {'crop': thumb(card), 'quad': [[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in q],
+                 'number': text.strip(), 'candidates': rank(s, index['meta'], number, top)}
+            if read_lang:
+                c['lang'] = lang
+            out.append(c)
     if times is not None:
         times.update(bildvergleich=t2 - t1, nummer=t3 - t2, rest=t1 - t0 + time.perf_counter() - t3)
     return out

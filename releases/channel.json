@@ -10,14 +10,15 @@
       "prerelease": false,
       "schema": "2",
       "notes": [
-        "Kartenerkennung: Ordnerseite mit bis zu 9 Karten fotografieren",
-        "Knopf „Ordnerseite fotografieren“ über dem Suchfeld im Tab Hinzufügen",
-        "Liste der erkannten Karten zum Prüfen, je Karte bis zu zwei andere",
-        "Karten aus der Sammlung stehen abgewählt, anhaken für ein weiteres",
-        "Variante je Karte wählbar, ein Knopf fügt alle angehakten hinzu",
-        "Braucht einen eigenen Erkennungs-Server, Anleitung im Ordner server",
-        "Menü Pokémon > Kartenerkennung einrichten speichert die Adresse",
-        "Google fragt einmal neu nach Rechten: dein Konto als Ausweis"
+        "Kartenscanner am PC: Handy fotografiert, PC erkennt die Karten",
+        "Handykamera erkennt die Ordnerseite und löst von selbst aus",
+        "Ordner anlegen, aktualisieren oder Karten ohne Ordner scannen",
+        "Karten ohne Ordner aus der Sammlung bekommen auf Wunsch den Ordner",
+        "Am PC jede Seite prüfen, dann ins Sheet übernehmen",
+        "Ordner je Exemplar in der neuen Spalte Ordner im Blatt Daten",
+        "Menü Pokémon > Kartenscanner verbinden zeigt den Verbindungscode",
+        "Kartenscanner.exe für Windows, Anleitung im Ordner server",
+        "Google fragt einmal neu nach Rechten: wer die Handy-Seite öffnet"
       ]
     },
     {
