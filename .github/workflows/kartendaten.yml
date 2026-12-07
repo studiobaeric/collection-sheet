@@ -121,7 +121,7 @@ jobs:
           cat "$RUNNER_TEMP/scanner.log"
           test -n "$ok"
           curl -sSf http://127.0.0.1:8770/ | grep -q 'Kartenscanner'
-          curl -sSf http://127.0.0.1:8770/qr.svg | grep -q '<svg'
+          curl -sSf http://127.0.0.1:8770/qr.svg | grep -q 'xmlns="http://www.w3.org/2000/svg"'
           curl -sSfk https://127.0.0.1:8771/ | grep -q 'Kartenscanner'
           curl -sSfk -o /dev/null https://127.0.0.1:8771/ca.crt
           test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://127.0.0.1:8771/api/start)" = 403

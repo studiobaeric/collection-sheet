@@ -31,9 +31,11 @@ Auf dem Handy wählst du, was du fotografierst:
 
 Der Schalter **Vorhandene Karten ohne Ordner zuordnen** (an): Hast du eine Karte schon in der Sammlung, aber ohne Ordner, bekommt dieses Exemplar den Ordner, statt dass ein neues dazukommt. Zustand, Sprache und eigener Preis bleiben.
 
-Halte das Handy ruhig über die Seite. Grüne Rahmen zeigen die gefundenen Karten. Steht das Bild eine Sekunde still, löst das Handy von selbst aus. Unten erscheint jede Seite als kleines Bild. Antippen öffnet sie: neu aufnehmen, löschen oder beim Aktualisieren die Seite im Ordner wählen. Am Ende **Fertig**.
+Halte das Handy ruhig über die Seite. Gelbe Rahmen zeigen die gefundenen Karten. Steht das Bild eine Sekunde still, löst das Handy von selbst aus. Unten erscheint jede Seite als kleines Bild. Antippen öffnet sie: neu aufnehmen, löschen oder beim Aktualisieren die Seite im Ordner wählen. Am Ende **Fertig**.
 
 Am PC erscheint jede Seite, sobald sie erkannt ist. Links das Foto, rechts die erkannten Karten an ihrem Platz. Klick auf eine Karte zeigt den Ausschnitt neben dem Treffer, die gelesene Nummer und andere Treffer (Tasten 1 bis 9). Passt keiner, findet **Suchen** die Karte wie „Hinzufügen“ in der Tabelle. Variante, Zustand und Sprache stellst du je Karte ein, **Weglassen** lässt eine Karte aus. Orange markierte Karten sind unsicher, bitte vergleichen. Mit den Pfeiltasten wechselst du die Karte, **Enter** übernimmt die Seite ins Sheet.
+
+Hat der Scanner eine Karte übersehen oder falsch umrandet, änderst du die Rahmen im Foto: ziehen verschiebt einen Rahmen, die Punkte an den Ecken passen ihn an, auf freier Fläche ziehst du einen neuen auf, **Rechteck löschen** entfernt ihn (z. B. eine Spiegelung). Die Karte im geänderten Rahmen erkennt der Scanner neu. **Nahaufnahme am Handy** und **Seite neu aufnehmen** öffnen am Handy die Kamera dafür, auch wenn es schon fertig war (die Handy-Seite muss dazu offen sein).
 
 Beim Aktualisieren gleicht der PC erst beim **Abschluss** den ganzen Ordner ab. Karten, die nicht mehr im Ordner sind, kannst du ohne Ordner behalten (vorgewählt) oder aus der Sammlung entfernen, für alle auf einmal oder je Karte.
 

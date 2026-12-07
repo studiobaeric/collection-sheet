@@ -86,17 +86,21 @@ class FakeSheet:
 
 
 class FakeRecognizer:
-    """Statt Bildvergleich: je Foto die nächste Kartenliste aus `pages` (Liste von Listen von Kartennummern)"""
+    """Statt Bildvergleich: je Foto die nächste Kartenliste aus `pages` (Liste von Listen von Kartennummern).
+    Mit quads (von Hand gezogene Rechtecke, Pixel) gehört die n-te Karte zum n-ten Rechteck."""
 
     def __init__(self):
         self.pages = []
 
-    def __call__(self, img, whole):
+    def __call__(self, img, whole, quads=None):
         ids = self.pages.pop(0)
+        h, w = img.shape[:2]
         out = []
         for n, i in enumerate(ids):
             x = (n % 3) / 3
-            out.append({'crop': '', 'quad': [[x, 0], [x + 0.3, 0], [x + 0.3, 0.3], [x, 0.3]], 'number': '%d/198' % i,
+            quad = ([[x, 0], [x + 0.3, 0], [x + 0.3, 0.3], [x, 0.3]] if quads is None
+                    else (np.float64(quads[n]) / [w, h]).round(4).tolist())
+            out.append({'crop': '', 'quad': quad, 'number': '%d/198' % i,
                         'candidates': [dict(card(i), score=0.9, numberMatch=True),
                                        dict(card(i, set_id='sv2'), score=0.8, numberMatch=False)], 'lang': 'DE'})
         return out
@@ -344,8 +348,11 @@ def test_loose_cards_and_retake_and_close_up(setup):
     karten = s.page_detail(p)['karten']
     assert karten[1]['gewaehlt']['id'] == 'sv1-9' and karten[1]['quad'] == [[1 / 3, 0], [1 / 3 + 0.3, 0], [1 / 3 + 0.3, 0.3], [1 / 3, 0.3]]
     rec.pages.append([1, 3])
+    v = s.ab.seiten[p]['foto']
     s.photo(lauf, JPEG, seite=p)                             # Seite neu aufnehmen
+    assert s.ab.seiten[p]['foto'] == v + 1 and not os.path.exists(s.ab.foto(p))   # bis zur Erkennung das neue Rohfoto
     run_jobs(s)
+    assert s.ab.seiten[p]['foto'] == v + 2
     assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-1', 'sv1-3']
     msg = s.change_card(p, 1, {'nummer': '3/198'})['meldung']
     assert 'Karte 3' in msg
@@ -354,6 +361,53 @@ def test_loose_cards_and_retake_and_close_up(setup):
     s.accept(p)
     run_jobs(s)
     assert sheet.count(1, '') == 1 and sheet.count(3, '') == 1
+
+
+def test_phone_sees_requests_from_every_scan(setup):
+    s, sheet, rec = setup
+    a = s.new_lauf('lose')['id']
+    b = s.new_lauf('neu', name='B')['id']
+    (p,) = shoot(s, rec, a, [1, 2])
+    s.finish(a)                                              # Handy hat „Fertig“ gedrückt
+    assert s.phone_requests() == {'anfragen': []}
+    req = s.ask_phone(p, 1)
+    assert s.ab.laeufe[a]['fertig'] is False
+    (r,) = s.phone_requests()['anfragen']                    # das Handy öffnet dafür die Kamera in diesem Scan
+    assert r['id'] == req['id'] and r['lauf']['id'] == a and r['lauf']['art'] == 'lose'
+    assert [x['id'] for x in s.lauf_status(b)['andere']] == [req['id']] and s.lauf_status(a)['andere'] == []
+    with pytest.raises(app.Fehler):
+        s.ask_phone(p, 2)                                    # Karte 3 gibt es nicht
+    with pytest.raises(app.Fehler, match='nicht mehr'):
+        s.photo(a, JPEG, seite=p, nah=1, anfrage='a-alt')     # Nahaufnahme ohne gültige Anfrage
+
+
+def test_rectangles_can_be_moved_added_and_deleted(setup):
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='R')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2, 3])
+    s.change_card(p, 1, {'variante': 'reverse', 'zustand': 'NM'})
+    quad = [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]]
+    rec.pages.append([7])
+    assert s.set_quad(p, 1, quad) == {'i': 1}               # verschoben: neu erkannt, Variante und Zustand bleiben
+    k = s.page_detail(p)['karten'][1]
+    assert k['gewaehlt']['id'] == 'sv1-7' and (k['variante'], k['zustand']) == ('reverse', 'NM') and k['quad'] == quad
+    rec.pages.append([8])
+    assert s.set_quad(p, None, [[0, 0.5], [0.3, 0.5], [0.3, 0.9], [0, 0.9]]) == {'i': 3}   # neu aufgezogen
+    with pytest.raises(app.Fehler, match='zu klein'):
+        s.set_quad(p, None, [[0, 0], [0.01, 0], [0.01, 0.01], [0, 0.01]])
+    req = s.ask_phone(p, 3)
+    s.delete_card(p, 0)                                      # z. B. eine Spiegelung
+    assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-7', 'sv1-3', 'sv1-8']
+    with pytest.raises(app.Fehler, match='nicht mehr'):     # die Nahaufnahme zielte auf eine verschobene Stelle
+        s.photo(lauf, JPEG, seite=p, nah=3, anfrage=req['id'])
+    with pytest.raises(app.Fehler):
+        s.delete_card(p, 3)
+    s.accept(p)
+    run_jobs(s)
+    assert [sheet.count(i) for i in (1, 2, 3, 7, 8)] == [0, 0, 1, 1, 1]
+    assert [r['variant'] for r in sheet.rows if r['id'] == 'sv1-7'] == ['reverse']
+    with pytest.raises(app.Fehler):
+        s.delete_card(p, 0)                                  # schon im Sheet
 
 
 def test_duplicate_photo_and_deleted_page(setup):
@@ -497,6 +551,7 @@ def test_phone_page_needs_the_key_and_a_valid_certificate(served, tmp_path):
     page = json.loads(data)['seite']
     status, data = phone(srv, tmp_path, 'POST', '/api/status', json.dumps({'lauf': lauf}).encode(), key=key)
     assert json.loads(data)['seitenListe'][0]['id'] == page
+    assert json.loads(phone(srv, tmp_path, 'POST', '/api/anfragen', b'{}', key=key)[1]) == {'ok': True, 'anfragen': []}
     assert phone(srv, tmp_path, 'GET', '/bild/' + page)[0] == 403
     status, img = phone(srv, tmp_path, 'GET', '/bild/%s?k=%s&b=60' % (page, key))
     assert status == 200 and cv2.imdecode(np.frombuffer(img, np.uint8), cv2.IMREAD_COLOR).shape[0] == 60  # lange Seite
@@ -517,6 +572,13 @@ def test_pc_page_only_for_this_pc(served):
     state = json.loads(data)
     assert status == 200 and state['handy'] == srv['handy'] and state['tabelle'] == 'Testsammlung'
     status, svg = pc(srv, 'GET', '/qr.svg')
-    assert status == 200 and svg.startswith(b'<svg')
+    assert status == 200 and b'<svg xmlns="http://www.w3.org/2000/svg" viewBox=' in svg   # ohne Namensraum kein Bild
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    rec.pages.append([5])
+    status, data = pc(srv, 'POST', '/api/umriss', {'seite': p, 'i': None, 'quad': [[0, 0.5], [0.3, 0.5], [0.3, 0.9], [0, 0.9]]})
+    assert json.loads(data) == {'ok': True, 'i': 2}
+    assert json.loads(pc(srv, 'POST', '/api/karteLoeschen', {'seite': p, 'i': 0})[1]) == {'ok': True}
+    assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-2', 'sv1-5']
     status, data = pc(srv, 'POST', '/api/verbinden', {'code': 'Quatsch'})
     assert json.loads(data)['ok'] is False and 'Verbindungscode' in json.loads(data)['fehler']

@@ -334,15 +334,15 @@ def thumb(card, width=160):
     return base64.b64encode(cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1]).decode('ascii')
 
 
-def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lang=None):
+def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lang=None, quads=None):
     """Foto (BGR) -> [{crop, quad, number, candidates[, lang]}] in Lesereihenfolge. index: {'vectors': (N, D), 'meta': [..]}
     quad: Ecken der Karte im Foto, als Anteil von Breite und Höhe. whole: ohne gefundene Karte das ganze Foto als eine
     Karte nehmen (Foto einer einzelnen Karte bis zum Rand); sonst bleibt die Liste leer (leere Ordnerseite).
     read_lang: liest zusätzlich die Sprache (NumberReader.lang). times: dict, bekommt die Sekunden je Schritt
-    (bildvergleich, nummer, rest)"""
+    (bildvergleich, nummer, rest). quads: Ecken der Karten in Pixeln (am PC von Hand gezogen) statt selbst suchen"""
     t0 = time.perf_counter()
     h, w = img.shape[:2]
-    quads = find_cards(img)
+    quads = find_cards(img) if quads is None else [_order(q) for q in quads]
     if quads:
         cards = [warp(img, q) for q in quads]
     elif whole:

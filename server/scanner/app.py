@@ -72,7 +72,7 @@ def card_of(res, lang=''):
 
 
 class Scanner:
-    """Zustand und Abläufe; web.py ruft die Methoden auf. recognize(img, whole) -> vision.scan-Ergebnis"""
+    """Zustand und Abläufe; web.py ruft die Methoden auf. recognize(img, whole, quads=None) -> vision.scan-Ergebnis"""
 
     def __init__(self, folder, recognize=None, connect=tabelle.Tabelle):
         self.ab = ablage.Ablage(os.path.join(folder, 'scanner'))
@@ -254,7 +254,22 @@ class Scanner:
             return dict(self._lauf_brief(lauf), status=lauf['status'], fertig=lauf['fertig'], seitenListe=out,
                         gespeichert=[{'id': sid, 'nr': nr_of[sid]} for sid in stored],
                         nichtFotografiert=missing if lauf['modus'] == 'ganz' else [],
-                        anfragen=self.anfragen.get(lauf_id, []), bereit=self.ready.is_set())
+                        anfragen=self.anfragen.get(lauf_id, []), andere=self._requests(but=lauf_id),
+                        bereit=self.ready.is_set())
+
+    def _requests(self, but=None):
+        """Offene Anfragen vom PC ans Handy aus allen Scans, mit ihrem Scan: Das Handy wechselt dafür hin"""
+        out = []
+        for lauf_id, reqs in self.anfragen.items():
+            lauf = self.ab.laeufe.get(lauf_id)
+            if lauf_id != but and lauf and lauf['status'] == 'offen':
+                out += [dict(a, lauf=self._lauf_brief(lauf)) for a in reqs]
+        return out
+
+    def phone_requests(self):
+        """Handy außerhalb der Kamera (Start, nach „Fertig“): Will der PC etwas, öffnet es dafür die Kamera"""
+        with self.lock:
+            return {'anfragen': self._requests()}
 
     def preview(self, data):
         img = shrink(decode(data), 1280)
@@ -269,6 +284,9 @@ class Scanner:
             lauf = self._lauf(lauf_id)
             if lauf['status'] != 'offen':
                 raise Fehler('Dieser Scan ist schon abgeschlossen.')
+            if seite and nah is not None and anfrage not in [a['id'] for a in self.anfragen.get(lauf_id, [])]:
+                # die Anfrage gilt nicht mehr (z. B. am PC eine Karte gelöscht): sonst landet das Foto bei einer anderen Karte
+                raise Fehler('Diese Nahaufnahme braucht der PC nicht mehr.')
             if anfrage:
                 self.anfragen[lauf_id] = [a for a in self.anfragen.get(lauf_id, []) if a['id'] != anfrage]
             if seite and nah is not None:
@@ -278,6 +296,7 @@ class Scanner:
                 with open(self.ab.foto(seite, 'nah%d' % int(nah)), 'wb') as f:
                     f.write(data)
                 page['karten'][int(nah)]['nahLaeuft'] = True
+                page['aenderung'] = page.get('aenderung', 0) + 1
                 self.ab.save_seite(page)
                 self.todo.put(('nah', seite, int(nah)))
                 return {'seite': seite, 'nr': page['nr'], 'umrisse': quads}
@@ -287,7 +306,12 @@ class Scanner:
                     raise Fehler('Diese Seite gibt es nicht mehr.')
                 if page['status'] in ('senden', 'uebernommen'):
                     raise Fehler('Diese Seite ist schon im Sheet.')
-                page.update(status='erkennt', karten=[], fehler='', aenderung=page.get('aenderung', 0) + 1)
+                page.update(status='erkennt', karten=[], fehler='', aenderung=page.get('aenderung', 0) + 1,
+                            foto=page.get('foto', 0) + 1)
+                try:
+                    os.remove(self.ab.foto(page['id']))  # bis zur Erkennung zeigt die PC-Seite das neue Rohfoto
+                except OSError:
+                    pass
             else:
                 nr = 1 + sum(1 for s in lauf['seiten'] if self.ab.seiten.get(s, {}).get('status') != 'verworfen')
                 page = {'id': ablage.new_id('s'), 'lauf': lauf_id, 'ordner': lauf.get('ordner'), 'nr': nr,
@@ -375,7 +399,7 @@ class Scanner:
                 fallback = langs.most_common(1)[0][0] if langs else 'DE'
                 page['karten'] = [card_of(r, fallback) for r in res]
                 cv2.imwrite(self.ab.foto(page_id), shrink(img, PHOTO_MAX), [cv2.IMWRITE_JPEG_QUALITY, 85])
-                page.update(status='bereit', fehler='')
+                page.update(status='bereit', fehler='', foto=page.get('foto', 0) + 1)
                 self._match(page)
             elif res and slot < len(page['karten']):
                 big = max(res, key=lambda r: cv2.contourArea(np.float32(r['quad'])))
@@ -480,11 +504,22 @@ class Scanner:
                        ersetztNr=stored.index(page['ersetzt']) + 1 if page.get('ersetzt') in stored else None)
             return out
 
+    def _editable(self, page_id):
+        page = self.ab.seiten.get(page_id)
+        if not page or page['status'] not in ('bereit', 'geprueft', 'fehler'):
+            raise Fehler('Diese Seite lässt sich gerade nicht ändern.')
+        return page
+
+    def _changed(self, page):
+        if page['status'] == 'geprueft':
+            page['status'] = 'bereit'
+        page['aenderung'] = page.get('aenderung', 0) + 1
+        self._match(page)
+        self.ab.save_seite(page)
+
     def change_card(self, page_id, i, ch):
         with self.lock:
-            page = self.ab.seiten.get(page_id)
-            if not page or page['status'] not in ('bereit', 'geprueft', 'fehler'):
-                raise Fehler('Diese Seite lässt sich gerade nicht ändern.')
+            page = self._editable(page_id)
             card = page['karten'][int(i)]
             msg = ''
             if 'wahl' in ch:
@@ -511,12 +546,58 @@ class Scanner:
                     card[k] = bool(ch[k])
             if 'exemplar' in ch:
                 card['exemplar'] = str(ch['exemplar'] or '')
-            if page['status'] == 'geprueft':
-                page['status'] = 'bereit'
-            page['aenderung'] = page.get('aenderung', 0) + 1
-            self._match(page)
-            self.ab.save_seite(page)
+            self._changed(page)
             return {'meldung': msg}
+
+    def set_quad(self, page_id, i, quad):
+        """PC: Rechteck einer Karte verschoben oder angepasst (i) oder neu aufgezogen (i None): Die Karte darin wird
+        neu erkannt -> {i: Stelle der Karte}. Variante und Zustand bleiben, die Treffer kommen neu."""
+        q = np.clip(np.float32(quad).reshape(4, 2), 0, 1)
+        if not np.isfinite(q).all() or cv2.contourArea(q) < 0.002:
+            raise Fehler('Das Rechteck ist zu klein für eine Karte.')
+        with self.lock:
+            page = self._editable(page_id)
+            card = None if i is None else page['karten'][int(i)]
+            path = next((p for p in (self.ab.foto(page_id), self.ab.foto(page_id, 'roh')) if os.path.exists(p)), None)
+        if not path:
+            raise Fehler('Das Foto dieser Seite fehlt.')
+        if not self.ready.is_set():
+            raise Fehler('Die Kartendaten werden noch geladen. Bitte gleich noch einmal.')
+        with open(path, 'rb') as f:
+            img = decode(f.read())
+        h, w = img.shape[:2]
+        res = self.recognize(img, whole=False, quads=[q * np.float32([w, h])])
+        with self.lock:
+            page = self._editable(page_id)
+            karten = page['karten']
+            langs = Counter(c.get('sprache') for c in karten if c.get('sprache'))
+            new = card_of(res[0], card.get('sprache') if card else (langs.most_common(1)[0][0] if langs else 'DE'))
+            if card is None:
+                karten.append(new)
+                j = len(karten) - 1
+            else:
+                j = next((n for n, c in enumerate(karten) if c is card), None)
+                if j is None:
+                    raise Fehler('Diese Karte gibt es nicht mehr.')
+                new.update(variante=card.get('variante', 'base'), zustand=card.get('zustand', ''))
+                karten[j] = new
+            self._changed(page)
+            return {'i': j}
+
+    def delete_card(self, page_id, i):
+        """PC: Rechteck löschen, z. B. eine Spiegelung, die der Scanner für eine Karte hielt"""
+        with self.lock:
+            page = self._editable(page_id)
+            karten = page['karten']
+            if not 0 <= int(i) < len(karten):
+                raise Fehler('Diese Karte gibt es nicht mehr.')
+            if any(c.get('nahLaeuft') for c in karten):
+                raise Fehler('Einen Moment: Die Nahaufnahme wird noch erkannt.')
+            del karten[int(i)]
+            # Nahaufnahmen dieser Seite zielen auf eine Stelle in der Liste, die sich gerade verschoben hat
+            self.anfragen[page['lauf']] = [a for a in self.anfragen.get(page['lauf'], [])
+                                           if not (a['seite'] == page_id and a['art'] == 'nah')]
+            self._changed(page)
 
     def _by_number(self, card, text):
         """Nummer eingeben: unter den Karten mit gleichem Bild die mit dieser Nummer"""
@@ -560,6 +641,8 @@ class Scanner:
             lauf = self.ab.laeufe[page['lauf']]
             if lauf['status'] != 'offen':
                 raise Fehler('Dieser Scan ist schon abgeschlossen.')
+            if slot is not None and not 0 <= int(slot) < len(page.get('karten') or []):
+                raise Fehler('Diese Karte gibt es nicht mehr.')
             if lauf['fertig']:  # das Handy war schon fertig: wieder öffnen, damit es die Anfrage sieht
                 lauf['fertig'] = False
                 self.ab.save_laeufe()
@@ -701,7 +784,7 @@ class Scanner:
 # ----------------------------------------------------------------------
 
 def load_recognizer(folder, say=print):
-    """Kartendaten holen und laden -> recognize(img, whole)"""
+    """Kartendaten holen und laden -> recognize(img, whole, quads=None)"""
     from . import build_index
     daten.ensure(folder, say=say)
     say('Lade Bildmodell und Vergleichsdatenbank …')
@@ -709,8 +792,8 @@ def load_recognizer(folder, say=print):
     index = build_index.load(os.path.join(folder, daten.INDEX))
     reader = vision.NumberReader()
 
-    def recognize(img, whole):
-        return vision.scan(img, index, embed, reader, top=30, whole=whole, read_lang=reader.lang)
+    def recognize(img, whole, quads=None):
+        return vision.scan(img, index, embed, reader, top=30, whole=whole, read_lang=reader.lang, quads=quads)
     return recognize, len(index['meta'])
 
 

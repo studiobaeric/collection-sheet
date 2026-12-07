@@ -34,7 +34,7 @@ input[type=text] { width: 100%; font: inherit; padding: 12px; border-radius: 10p
 /* Kamera */
 #cam { position: fixed; inset: 0; padding: 0; max-width: none; background: #000; overflow: hidden; }
 #cam.on { display: block; }
-#video, #still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
+#video, #screen, #still { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: contain; }
 #still { display: none; background: #000; }
 svg.ov { position: absolute; pointer-events: none; }
 svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width: 3px; vector-effect: non-scaling-stroke; }
@@ -142,6 +142,7 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
 
 <div id="cam" class="view">
   <video id="video" playsinline muted autoplay></video>
+  <canvas id="screen"></canvas>
   <svg id="ovLive" class="ov"></svg>
   <img id="still" alt="">
   <svg id="ovStill" class="ov"></svg>
@@ -214,7 +215,7 @@ const HOLD_MS = 1000;        // so lange muss das Bild ruhig sein, bevor der Sca
 const CHECK_MS = 2000;       // so lange zeigt die Seite das Foto mit den gefundenen Karten
 
 const st = { view: 'start', info: null, lauf: null, status: null, auto: true, target: null, thumbs: {}, stream: null,
-  busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0 };
+  busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [] };
 const live = { quads: [], prev: null, since: 0, armed: true, shotSig: null, sig: null, timer: null };
 
 // ---------------------------------------------------------------- Verbindung zum PC
@@ -330,10 +331,10 @@ async function startLoose() {
   try { enterRun(await api('lauf', { art: 'lose' })); } catch (e) { alertMsg(e.message); }
 }
 
-function enterRun(l) {
+function enterRun(l, target) {
   st.lauf = l;
   st.status = null;
-  st.target = null;
+  st.target = target || null;
   $('camTitle').textContent = runName(l);
   show('cam');
   refresh();
@@ -361,6 +362,7 @@ async function startCam() {
   const v = $('video');
   v.srcObject = st.stream;
   try { await v.play(); } catch (e) { /* startet beim ersten Tippen */ }
+  paintLoop();
   st.track = st.stream.getVideoTracks()[0];
   st.ic = window.ImageCapture ? new ImageCapture(st.track) : null;
   showRes(null);
@@ -381,6 +383,7 @@ function stopCam() {
   clearTimeout(live.timer);
   if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
   st.stream = null;
+  $('screen').width = 0;  // kein altes Bild, wenn die Kamera wieder aufgeht
   if (st.lock) { st.lock.release().catch(() => {}); st.lock = null; }
 }
 
@@ -411,6 +414,22 @@ function showRes(wh) {
   }
 }
 
+/** Kamerabild selbst auf die Fläche zeichnen: Auf manchen Handys bleibt das <video> schwarz, obwohl Bilder ankommen
+ *  (die Vorschau ans PC holt sie genauso aus dem Video) */
+function paintLoop() {
+  const gen = st.gen = (st.gen || 0) + 1;
+  const v = $('video'), c = $('screen'), g = c.getContext('2d');
+  (function paint() {
+    if (st.gen !== gen || !st.stream) return;
+    requestAnimationFrame(paint);
+    if (!v.videoWidth || st.checking || document.hidden) return;
+    const r = Math.min(window.devicePixelRatio || 1, 2), W = Math.round(c.clientWidth * r), H = Math.round(c.clientHeight * r);
+    if (c.width !== W || c.height !== H) { c.width = W; c.height = H; }
+    const k = Math.min(W / v.videoWidth, H / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+    g.drawImage(v, (W - w) / 2, (H - h) / 2, w, h);
+  })();
+}
+
 const preview = document.createElement('canvas');
 const tiny = document.createElement('canvas');
 tiny.width = 16; tiny.height = 12;
@@ -423,27 +442,33 @@ async function previewLoop() {
   if (v.videoWidth && !st.checking && !st.shooting && !document.hidden) {
     try {
       if (!$('res').textContent) showRes(null);
-      live.sig = signature(v);
-      const res = await apiRaw('vorschau', await frame(v, 640, 0.6, preview));
+      live.sig = signature(grab(v, 640, preview));
+      const res = await apiRaw('vorschau', await jpeg(preview, 0.6));
       onQuads(res.umrisse);
     } catch (e) { /* die nächste Vorschau versucht es wieder */ }
   }
   live.timer = setTimeout(previewLoop, 150);
 }
 
-function frame(v, maxSide, quality, canvas) {
+/** Videobild in eine Fläche, lange Seite höchstens maxSide (0: volle Größe) */
+function grab(v, maxSide, canvas) {
   const w = v.videoWidth, h = v.videoHeight, k = maxSide ? Math.min(1, maxSide / Math.max(w, h)) : 1;
   const c = canvas || document.createElement('canvas');
   c.width = Math.round(w * k);
   c.height = Math.round(h * k);
   c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+  return c;
+}
+
+function jpeg(c, quality) {
   return new Promise((ok, fail) => c.toBlob((b) => (b ? ok(b) : fail(new Error('Kein Bild'))), 'image/jpeg', quality));
 }
 
-/** Fingerabdruck des Bildes (16×12 Grauwerte): ändert er sich deutlich, ist eine neue Seite im Bild */
-function signature(v) {
+/** Fingerabdruck des Bildes (16×12 Grauwerte): ändert er sich deutlich, ist eine neue Seite im Bild. Aus der kleinen
+ *  Vorschau, nicht aus dem Video: das volle Kamerabild in den Speicher zu holen bremst das Handy */
+function signature(src) {
   const g = tiny.getContext('2d', { willReadFrequently: true });
-  g.drawImage(v, 0, 0, 16, 12);
+  g.drawImage(src, 0, 0, 16, 12);
   const d = g.getImageData(0, 0, 16, 12).data, out = [];
   for (let i = 0; i < d.length; i += 4) out.push((d[i] + d[i + 1] + d[i + 2]) / 3);
   return out;
@@ -509,7 +534,7 @@ async function shoot() {
   setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
   let blob;
   try {
-    blob = st.ic ? await st.ic.takePhoto().catch(() => { st.ic = null; return frame(v, 0, 0.92); }) : await frame(v, 0, 0.92);
+    blob = st.ic ? await st.ic.takePhoto().catch(() => { st.ic = null; return jpeg(grab(v, 0), 0.92); }) : await jpeg(grab(v, 0), 0.92);
   } catch (e) {
     st.shooting = false;
     alertMsg('Foto ging nicht: ' + e.message, true);
@@ -575,8 +600,9 @@ async function send(blob) {
   }
 }
 
-// Tippen hält das Foto fest: dann Löschen oder Weiter
+// Tippen hält das Foto fest: dann Löschen oder Weiter. Und startet die Kamera, falls das Handy sie nicht selbst gestartet hat
 $('cam').addEventListener('click', (ev) => {
+  if (st.stream && $('video').paused) $('video').play().catch(() => {});
   if (!st.checking || ev.target.closest('#check button')) return;
   clearTimeout(st.checkTimer);
   if (st.last && st.last.seite) $('checkBtns').style.display = 'flex';
@@ -632,8 +658,12 @@ window.addEventListener('resize', () => {
 async function refresh() {
   if (!st.lauf || st.busy) return;
   st.busy = true;
+  const id = st.lauf.id;
   try {
-    st.status = await api('status', { lauf: st.lauf.id });
+    const s = await api('status', { lauf: id });
+    if (!st.lauf || st.lauf.id !== id) return;  // inzwischen in einen anderen Scan gewechselt
+    st.status = s;
+    newReqs(s.anfragen.concat(s.andere || []));
     renderStrip();
     renderReqs();
   } catch (e) {
@@ -656,16 +686,43 @@ function renderStrip() {
   $('strip').scrollLeft = $('strip').scrollWidth;
 }
 
+// ---------------------------------------------------------------- Anfragen vom PC (Seite neu aufnehmen, Nahaufnahme)
+
+/** In der Kamera: Anfragen dieses Scans und anderer Scans (die mit ihrem Scan) als Leiste mit „Los“ */
 function renderReqs() {
-  const a = st.status ? st.status.anfragen : [];
-  $('reqs').innerHTML = a.filter((r) => !st.target || st.target.id !== r.id).map((r, i) =>
-    '<div class="req"><span>PC: ' + esc(r.text) + '</span><button onclick="takeReq(' + i + ')">Los</button></div>').join('');
+  const s = st.status;
+  st.reqList = (s ? s.anfragen.concat(s.andere || []) : []).filter((r) => !st.target || st.target.id !== r.id);
+  $('reqs').innerHTML = st.reqList.map((r, i) => '<div class="req"><span>PC: ' + esc(r.text) + (r.lauf ? ' (' + esc(runName(r.lauf)) + ')' : '') +
+    '</span><button onclick="takeReq(' + i + ')">Los</button></div>').join('');
 }
 
 function takeReq(i) {
-  const a = st.status.anfragen.filter((r) => !st.target || st.target.id !== r.id)[i];
-  if (a) setTarget(a);
+  const r = st.reqList[i];
+  if (r && r.lauf) enterRun(r.lauf, r); else if (r) setTarget(r);
 }
+
+/** Neue Anfragen merken (das Handy brummt kurz) -> die neuen */
+function newReqs(list) {
+  const fresh = list.filter((r) => !st.seen[r.id]);
+  fresh.forEach((r) => { st.seen[r.id] = true; });
+  if (fresh.length && navigator.vibrate) navigator.vibrate([120, 80, 120]);
+  return fresh;
+}
+
+/** Außerhalb der Kamera (Start, nach „Fertig“) fragt das Handy selbst beim PC nach: Will der PC eine Nahaufnahme oder
+ *  eine Seite neu, geht die Kamera dafür auf. Jede Anfrage nur einmal, wer abbricht, wird nicht wieder hingeschickt. */
+const IDLE = ['start', 'fertig', 'done'];
+async function watchPc() {
+  if (!KEY || document.hidden || st.watching || IDLE.indexOf(st.view) < 0) return;
+  st.watching = true;
+  try {
+    const r = newReqs((await api('anfragen')).anfragen).pop();
+    if (r && IDLE.indexOf(st.view) >= 0) enterRun(r.lauf, r);
+  } catch (e) { /* nächster Versuch in 2 s */ } finally {
+    st.watching = false;
+  }
+}
+setInterval(watchPc, 2000);
 
 // ---------------------------------------------------------------- eine Seite antippen
 

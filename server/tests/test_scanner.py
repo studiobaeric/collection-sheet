@@ -222,6 +222,17 @@ def test_scan_page_reprint_on_the_page_wins_by_number(reader):
     assert res[0]['candidates'][0]['id'] == 's90-20'
 
 
+def test_scan_given_rectangles_instead_of_searching(reader):
+    """Am PC von Hand gezogenes Rechteck: scan erkennt genau diese Karte, die Ecken dürfen in jeder Reihenfolge kommen"""
+    cards = [card_image(i, NUMBERS[i]) for i in range(9)]
+    metas = [meta(i, NUMBERS[i]) for i in range(9)]
+    page, corners = binder_page(cards)
+    h, w = page.shape[:2]
+    res = vision.scan(page, make_index(cards, metas), fake_embed, reader, whole=False, quads=[corners[4][[2, 0, 3, 1]]])
+    assert len(res) == 1 and res[0]['candidates'][0]['id'] == metas[4]['id']
+    assert np.abs(np.float32(res[0]['quad']) * [w, h] - corners[4]).max() < 1
+
+
 def test_single_card_filling_the_photo(reader):
     card = card_image(3, '58/198')
     index = make_index([card_image(i, NUMBERS[i]) for i in range(9)], [meta(i, NUMBERS[i]) for i in range(9)])

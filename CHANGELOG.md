@@ -14,6 +14,7 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Ordner anlegen, aktualisieren oder Karten ohne Ordner scannen
 - Karten ohne Ordner aus der Sammlung bekommen auf Wunsch den Ordner
 - Am PC jede Seite prüfen, dann ins Sheet übernehmen
+- Am PC Rechtecke verschieben, anpassen, neu ziehen oder löschen
 - Ordner je Exemplar in der neuen Spalte Ordner im Blatt Daten
 - Menü Pokémon > Kartenscanner verbinden zeigt den Verbindungscode
 - Kartenscanner.exe für Windows, Anleitung im Ordner server

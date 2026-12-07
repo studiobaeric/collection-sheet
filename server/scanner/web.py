@@ -11,6 +11,7 @@ Webseite im Browser des PCs den Scanner bedienen (eine fremde Seite darf diese K
 API: POST /api/NAME mit JSON, Antwort {ok: true, …} oder {ok: false, fehler}. Fotos gehen als JPEG im Rumpf.
 """
 import hmac
+import io
 import json
 import os
 import ssl
@@ -164,6 +165,7 @@ def phone_handler(scanner, key, cert_dir):
             'lauf': lambda d: s.new_lauf(d['art'], d.get('name', ''), d.get('ort', ''), d.get('faecher', 9),
                                          d.get('zuordnen', True), d.get('ordner', ''), d.get('modus', 'seiten')),
             'status': lambda d: s.lauf_status(d['lauf']),
+            'anfragen': lambda d: s.phone_requests(),
             'loeschen': lambda d: s.delete_page(d['seite']),
             'ersetzt': lambda d: s.set_replaces(d['seite'], d.get('ersetzt')),
             'fertig': lambda d: s.finish(d['lauf']),
@@ -185,7 +187,9 @@ def phone_handler(scanner, key, cert_dir):
 def pc_handler(scanner, info):
     s = scanner
     hosts = {'127.0.0.1:%d' % info['port'], 'localhost:%d' % info['port']}
-    qr = segno.make(info['handy'], error='m').svg_inline(scale=5, border=2).encode('utf-8')
+    qr = io.BytesIO()  # als eigene Datei mit SVG-Namensraum: ohne ihn zeigt der Browser das Bild nicht (svg_inline lässt ihn weg)
+    segno.make(info['handy'], error='m').save(qr, kind='svg', scale=5, border=2, omitsize=True)
+    qr = qr.getvalue()
 
     def neu_laden(d):
         s.refresh()
@@ -201,6 +205,8 @@ def pc_handler(scanner, info):
             'uebernehmen': lambda d: s.accept(d['seite']),
             'verwerfen': lambda d: s.discard(d['seite']),
             'handy': lambda d: s.ask_phone(d['seite'], d.get('karte')),
+            'umriss': lambda d: s.set_quad(d['seite'], d.get('i'), d['quad']),
+            'karteLoeschen': lambda d: s.delete_card(d['seite'], d['i']),
             'abschluss': lambda d: s.closing(d['lauf']),
             'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln')),
             'beenden': lambda d: s.close_simple(d['lauf']),
