@@ -327,6 +327,12 @@ def test_get_image_waits_out_outages_but_not_missing_images(monkeypatch):
     assert build_index.get_image('u') is None and slept == []
     answers[:] = [500] * 5
     assert build_index.get_image('u') is None and len(slept) == 4 and not answers
+    answers[:], slept[:] = [503, 200], []                      # Liste der Sets: ein 503 bricht den Lauf nicht mehr ab
+    Answer.json = lambda self: {'id': 'hgss3'}
+    assert build_index.get_json('u') == {'id': 'hgss3'} and slept == [15]
+    answers[:] = [404]
+    with pytest.raises(RuntimeError, match='HTTP 404'):
+        build_index.get_json('u')
 
 
 # ---------------------------------------------------------------------------

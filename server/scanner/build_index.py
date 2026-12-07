@@ -31,15 +31,10 @@ POCKET_SET = re.compile(r'^(?:[AB]\d+[a-z]?|P-[A-Z])$')  # TCG Pocket (digital),
 log = logging.getLogger('index')
 
 
-def get_json(url):
-    r = requests.get(url, timeout=60)
-    r.raise_for_status()
-    return r.json()
-
-
-def get_image(url, tries=5, wait=15):
-    """Kartenbild -> BGR oder None. Störungen (keine Antwort, 429, 5xx) wartet er bis etwa 4 Minuten ab: Beim ersten Lauf
-    fielen sonst über 1.000 Bilder blockweise aus."""
+def _get(url, tries=5, wait=15):
+    """GET -> (Antwort, '') oder (None, Grund). Störungen (keine Antwort, 429, 5xx) wartet er bis etwa 4 Minuten ab: Beim
+    ersten Lauf fielen sonst über 1.000 Bilder blockweise aus, und ein 503 für ein einziges Set brach den Lauf ab."""
+    why = ''
     for n in range(tries):
         if n:
             time.sleep(wait * 2 ** (n - 1))
@@ -49,12 +44,27 @@ def get_image(url, tries=5, wait=15):
             why = type(e).__name__
             continue
         if r.status_code == 200:
-            return cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
+            return r, ''
         why = 'HTTP %d' % r.status_code
         if r.status_code != 429 and r.status_code < 500:
             break  # z. B. 404: bleibt so
-    log.warning('Bild nicht geladen (%s): %s', why, url)
-    return None
+    return None, why
+
+
+def get_json(url):
+    r, why = _get(url)
+    if r is None:
+        raise RuntimeError('tcgdex antwortet nicht (%s): %s' % (why, url))
+    return r.json()
+
+
+def get_image(url):
+    """Kartenbild -> BGR oder None"""
+    r, why = _get(url)
+    if r is None:
+        log.warning('Bild nicht geladen (%s): %s', why, url)
+        return None
+    return cv2.imdecode(np.frombuffer(r.content, np.uint8), cv2.IMREAD_COLOR)
 
 
 def load(path=INDEX):
