@@ -199,7 +199,9 @@ class NumberReader:
 
     def __init__(self):
         from rapidocr_onnxruntime import RapidOCR
-        self.ocr = RapidOCR()
+        # Text suchen in Streifengröße und ohne Drehprüfung (die Karte ist schon gerade). Von sich aus bläst RapidOCR den
+        # flachen Streifen auf 736 Pixel Höhe auf: auf Erics HD-Fotos 4-mal so langsam und 5 von 55 Nummern weniger richtig.
+        self.ocr = RapidOCR(det_limit_type='max', det_limit_side_len=960, use_cls=False)
 
     def __call__(self, card):
         strip = crop_box(card, NUMBER_BOX)

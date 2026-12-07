@@ -306,6 +306,29 @@ def test_build_index_stops_at_the_deadline_and_the_next_run_goes_on(tmp_path, mo
     assert [m['id'] for m in build_index.load(path)['meta']] == ['s-%d' % i for i in range(5)]
 
 
+def test_get_image_waits_out_outages_but_not_missing_images(monkeypatch):
+    png = cv2.imencode('.png', np.zeros((4, 3, 3), np.uint8))[1].tobytes()
+    answers, slept = [], []
+
+    class Answer:
+        def __init__(self, status):
+            self.status_code, self.content = status, png
+
+    def get(url, timeout):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return Answer(a)
+    monkeypatch.setattr(build_index.requests, 'get', get)
+    monkeypatch.setattr(build_index.time, 'sleep', slept.append)
+    answers[:] = [build_index.requests.ConnectionError(), 503, 429, 200]
+    assert build_index.get_image('u').shape == (4, 3, 3) and slept == [15, 30, 60]
+    answers[:], slept[:] = [404], []
+    assert build_index.get_image('u') is None and slept == []
+    answers[:] = [500] * 5
+    assert build_index.get_image('u') is None and len(slept) == 4 and not answers
+
+
 # ---------------------------------------------------------------------------
 # Kartendaten von GitHub
 # ---------------------------------------------------------------------------
@@ -403,6 +426,8 @@ def test_measure_scans_every_photo_in_a_folder_like_the_app(tmp_path, reader, mo
     assert len(res[1]['cards'][0]['candidates']) > 3  # mehr als die drei der App
     assert any('liste.txt' in line and 'übersprungen' in line for line in lines)
     assert any('b.jpg: 9 Karten' in line for line in lines)
+    steps = res[1]['steps']
+    assert set(steps) == {'bildvergleich', 'nummer', 'rest'} and steps['nummer'] > 0
     # wie die App: lange Seite höchstens 3000 Pixel, kleine Fotos bleiben
     assert measure.app_photo(np.zeros((4000, 2000, 3), np.uint8)).shape[:2] == (3000, 1500)
     assert measure.app_photo(cards[0]).shape == cards[0].shape

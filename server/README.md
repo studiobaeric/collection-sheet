@@ -17,7 +17,7 @@ Holo und Reverse Holo erkennt er nicht. Gerechnet wird nur auf dem Prozessor.
 3. Beim ersten Start lädt sie die Kartendaten von GitHub, etwa 410 MB. Danach lädt sie nur noch, was sich geändert hat.
 4. Den Ordner mit deinen Fotos in das Fenster ziehen und Enter drücken.
 
-Je Foto nennt sie die gefundenen Karten mit dem besten Treffer. Alles Weitere schreibt sie in `ergebnis.json` im Fotoordner: je Karte den Ausschnitt, den gelesenen Text am unteren Rand und die zehn besten Treffer, je Foto die Dauer. Die Fotos werden dafür wie später am Handy auf 3000 Pixel verkleinert.
+Je Foto nennt sie die gefundenen Karten mit dem besten Treffer. Alles Weitere schreibt sie in `ergebnis.json` im Fotoordner: je Karte den Ausschnitt, den gelesenen Text am unteren Rand und die zehn besten Treffer, je Foto die Dauer, aufgeteilt in Bildvergleich, Nummer lesen und Rest. Die Fotos werden dafür wie später am Handy auf 3000 Pixel verkleinert.
 
 Die Kartendaten liegen unter `%LOCALAPPDATA%\Kartenscanner`. Fotos verlassen den PC nicht.
 
