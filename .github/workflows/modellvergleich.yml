@@ -1,0 +1,152 @@
+# Einmaliger Vergleich: DINOv2-small und -large gegen das base-Modell im Release „kartendaten“ (Frage von Eric, 2026-12-07).
+# Baut für jedes Modell eine vollständige Vergleichsdatenbank aller englischen tcgdex-Karten, verteilt auf viele Jobs
+# (ein Job allein bräuchte für large etwa 16 Stunden), und legt Modell + Datenbank als Artefakte ab. Gemessen wird
+# danach mit Erics Testfotos außerhalb von GitHub (die Fotos gehören nicht in das öffentliche Repo).
+# Rührt den Release „kartendaten“ nicht an.
+name: Modellvergleich
+
+on:
+  push:
+    branches: ['claude/project-thread-1xr8jg']
+    paths: ['.github/workflows/modellvergleich.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  vorbereiten:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: server
+    outputs:
+      shards: ${{ steps.plan.outputs.shards }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - name: Katalog (einmal, damit alle Teile dieselbe Liste aufteilen)
+        run: python -c "import json; from scanner import build_index as b; c=b.catalog(); print(len(c), 'Karten'); json.dump(c, open('katalog.json','w'))"
+      - id: plan
+        run: |
+          python - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          parts = {'small': 4, 'large': 20}
+          print('shards=' + json.dumps([{'model': m, 'shard': i, 'of': n} for m, n in parts.items() for i in range(n)]))
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: katalog
+          path: server/katalog.json
+          retention-days: 7
+
+  modell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        model: [small, large]
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Nach ONNX wandeln
+        run: |
+          pip install -r requirements.txt
+          pip install torch==2.15.0 --index-url https://download.pytorch.org/whl/cpu
+          pip install -r requirements-export.txt
+          mkdir -p out
+          python -m scanner.export_model out/dinov2-${{ matrix.model }}.onnx facebook/dinov2-${{ matrix.model }}
+          ls -l out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: modell-${{ matrix.model }}
+          path: server/out/dinov2-${{ matrix.model }}.onnx
+          retention-days: 7
+          compression-level: 0
+
+  teil:
+    needs: [vorbereiten, modell]
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.vorbereiten.outputs.shards) }}
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          name: katalog
+          path: server
+      - uses: actions/download-artifact@v4
+        with:
+          name: modell-${{ matrix.model }}
+          path: server
+      - name: Teil ${{ matrix.shard }} von ${{ matrix.of }} rechnen
+        run: |
+          python - <<'PY'
+          import json, logging
+          from scanner import build_index, vision
+          logging.basicConfig(level=logging.INFO, format='%(asctime)s %(message)s')
+          part = json.load(open('katalog.json'))[${{ matrix.shard }}::${{ matrix.of }}]
+          build_index.catalog = lambda get=None: part
+          added, left = build_index.update(vision.Dino('dinov2-${{ matrix.model }}.onnx'), path='teil.npz')
+          print('Teil: %d Karten, %d im Index' % (len(part), added))
+          assert left == 0
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: teil-${{ matrix.model }}-${{ matrix.shard }}
+          path: server/teil.npz
+          retention-days: 7
+
+  zusammenfuegen:
+    needs: teil
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix:
+        model: [small, large]
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: teil-${{ matrix.model }}-*
+          path: server/teile
+      - name: Teile zu einer Datenbank
+        run: |
+          python - <<'PY'
+          import glob, numpy as np
+          from scanner import build_index as b
+          parts = [b.load(p) for p in sorted(glob.glob('teile/*/teil.npz'))]
+          index = {'vectors': np.vstack([p['vectors'] for p in parts]), 'meta': [m for p in parts for m in p['meta']]}
+          b.save(index, 'index-${{ matrix.model }}.npz')
+          print(len(parts), 'Teile,', len(index['meta']), 'Karten, Vektorlänge', index['vectors'].shape[1])
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: index-${{ matrix.model }}
+          path: server/index-${{ matrix.model }}.npz
+          retention-days: 7
