@@ -37,6 +37,8 @@ Am PC erscheint jede Seite, sobald sie erkannt ist. Links das Foto, rechts die e
 
 Hat der Scanner eine Karte übersehen oder falsch umrandet, änderst du die Rahmen im Foto: ziehen verschiebt einen Rahmen, die Punkte an den Ecken passen ihn an, auf freier Fläche ziehst du einen neuen auf, **Rechteck löschen** entfernt ihn (z. B. eine Spiegelung). Die Karte im geänderten Rahmen erkennt der Scanner neu. **Nahaufnahme am Handy** und **Seite neu aufnehmen** öffnen am Handy die Kamera dafür, auch wenn es schon fertig war (die Handy-Seite muss dazu offen sein).
 
+Im Raster rechts ziehst du eine Karte in ein anderes Fach. Auf eine andere Karte gezogen, tauschen die beiden die Plätze. Die **Ablage** daneben parkt eine Karte, solange du umsortierst: sie bleibt auf der Seite und geht beim Übernehmen mit ins Sheet. Die Fächer ordnen nur die Ansicht, ins Sheet schreibt der Scanner sie nicht.
+
 Beim Aktualisieren gleicht der PC erst beim **Abschluss** den ganzen Ordner ab. Karten, die nicht mehr im Ordner sind, kannst du ohne Ordner behalten (vorgewählt) oder aus der Sammlung entfernen, für alle auf einmal oder je Karte.
 
 ## Was im Sheet ankommt

@@ -207,6 +207,7 @@ def pc_handler(scanner, info):
             'handy': lambda d: s.ask_phone(d['seite'], d.get('karte')),
             'umriss': lambda d: s.set_quad(d['seite'], d.get('i'), d['quad']),
             'karteLoeschen': lambda d: s.delete_card(d['seite'], d['i']),
+            'faecher': lambda d: s.set_slots(d['seite'], d['faecher']),
             'abschluss': lambda d: s.closing(d['lauf']),
             'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln')),
             'beenden': lambda d: s.close_simple(d['lauf']),

@@ -30,6 +30,7 @@ SCAN_MAX = 3000             # so groß erkennt der Scanner (wie bei der Messung,
 UNSURE_SCORE = 0.75         # darunter ist der beste Treffer unsicher
 UNSURE_GAP = 0.03           # oder eine andere Karte liegt so knapp dahinter, und die Nummer passt nicht
 SHOW = 6                    # so viele Treffer je Karte sieht die PC-Seite
+MAX_FACH = 60               # Fächer im Raster der PC-Seite (wächst mit der Zahl der Karten)
 
 
 class Fehler(Exception):
@@ -407,6 +408,8 @@ class Scanner:
                 new = card_of(big, old.get('sprache') or 'DE')
                 new.update(quad=old['quad'], nah=True, variante=old.get('variante', 'base'),
                            zustand=old.get('zustand', ''))
+                if 'fach' in old:
+                    new['fach'] = old['fach']
                 page['karten'][slot] = new
                 page['aenderung'] = page.get('aenderung', 0) + 1
             else:
@@ -580,9 +583,26 @@ class Scanner:
                 if j is None:
                     raise Fehler('Diese Karte gibt es nicht mehr.')
                 new.update(variante=card.get('variante', 'base'), zustand=card.get('zustand', ''))
+                if 'fach' in card:
+                    new['fach'] = card['fach']
                 karten[j] = new
             self._changed(page)
             return {'i': j}
+
+    def set_slots(self, page_id, faecher):
+        """PC: Karten im Raster verschoben -> je Karte ihr Fach (Reihe für Reihe ab 0), -1: in der Ablage neben dem
+        Raster. Die Karten bleiben auf der Seite, auch in der Ablage; ins Sheet geht das Fach nicht (nur der Ordner)."""
+        with self.lock:
+            page = self._editable(page_id)
+            f = [int(x) for x in faecher]
+            placed = [x for x in f if x >= 0]
+            if (len(f) != len(page['karten']) or min(f, default=0) < -1 or max(f, default=0) >= MAX_FACH
+                    or len(set(placed)) != len(placed)):
+                raise Fehler('Die Anordnung passt nicht mehr zur Seite. Bitte die Seite neu öffnen.')
+            for card, x in zip(page['karten'], f):
+                card['fach'] = x
+            page['aenderung'] = page.get('aenderung', 0) + 1  # ändert nichts am Abgleich: bleibt geprüft
+            self.ab.save_seite(page)
 
     def delete_card(self, page_id, i):
         """PC: Rechteck löschen, z. B. eine Spiegelung, die der Scanner für eine Karte hielt"""
