@@ -1,0 +1,20 @@
+# Nach der Messung: die vorübergehende Vorabversion „modellvergleich“ samt Tag wieder löschen.
+name: Modellvergleich aufräumen
+
+on:
+  push:
+    branches: ['claude/project-thread-1xr8jg']
+    paths: ['.github/workflows/modellvergleich-aufraeumen.yml']
+
+permissions:
+  contents: write
+
+jobs:
+  loeschen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: gh release delete modellvergleich --cleanup-tag --yes
