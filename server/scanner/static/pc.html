@@ -22,6 +22,12 @@ input[type=text], select { font: inherit; padding: 6px 8px; border: 1px solid va
 .err { color: var(--err); }
 .ok { color: var(--ok); }
 .warnbox { background: #fff4d6; border: 1px solid #f3d27a; border-radius: 8px; padding: 8px 12px; margin: 8px 0; }
+#dlg { position: fixed; inset: 0; background: rgba(20, 24, 28, .55); display: none; align-items: center; justify-content: center; z-index: 8; }
+#dlg .box { background: var(--box); border-radius: 12px; padding: 16px 20px; width: min(1100px, 94vw); max-height: 94vh; overflow: auto; }
+#dlg h2 { margin: 0 0 6px; }
+.pair { display: flex; gap: 16px; margin: 10px 0; }
+.pair > div { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.pair img { max-width: 100%; max-height: 58vh; border-radius: 8px; background: #222; }
 .errbox { background: #fdecea; border: 1px solid #f5b5b0; border-radius: 8px; padding: 8px 12px; margin: 8px 0; color: var(--err); }
 
 header { display: flex; align-items: center; gap: 14px; padding: 10px 16px; background: #1d2125; color: #fff; }
@@ -45,6 +51,7 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .pages .done { background: #cdebd3; }
 .pages .bad { background: #f9d0cc; color: var(--err); }
 .pages .busy { color: var(--mut); }
+.pages .dup { color: var(--warn); margin-right: 4px; }
 .run .acts { display: flex; gap: 6px; flex-wrap: wrap; }
 
 #connect, #phone { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin: 0 0 14px; }
@@ -136,6 +143,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
   </main>
 </div>
 <div id="toast"></div>
+<div id="dlg" onclick="if (event.target === this) closeDup()"><div class="box" id="dlgBox"></div></div>
 
 <script>
 'use strict';
@@ -322,7 +330,8 @@ function renderRuns() {
   $('runs').innerHTML = z.laeufe.map((l) => {
     const pages = l.seitenListe.map((p) => {
       const s = STATUS[p.status] || [p.status, ''];
-      return '<div class="' + s[1] + (p.id === S.sel && S.view === 'seite' ? ' sel' : '') + '" title="' + s[0] + '" onclick="openPage(\'' + p.id + '\')">Seite ' +
+      const dup = dupOf(p.id) ? '<span class="dup" title="Doppelt fotografiert?">⚠</span>' : '';
+      return '<div class="' + s[1] + (p.id === S.sel && S.view === 'seite' ? ' sel' : '') + '" title="' + s[0] + '" onclick="openPage(\'' + p.id + '\')">' + dup + 'Seite ' +
         p.nr + '<span class="n">' + (p.status === 'erkennt' ? '…' : p.karten) + '</span></div>';
     }).join('');
     const todo = l.seitenListe.filter((p) => ['erkennt', 'bereit', 'senden', 'fehler'].indexOf(p.status) >= 0).length;
@@ -363,6 +372,67 @@ async function openPage(id, keepCard) {
   S.search = keepCard && S.search && S.search.seite === id ? S.search : null;
   renderPage();
   if (S.z) renderRuns();
+  if (!keepCard && dupOf(id)) openDup(id);
+}
+
+// ---------------------------------------------------------------- doppelt fotografierte Seiten (#78)
+
+/** Die andere Seite eines doppelten Paars: Die spätere zeigt mit doppelt auf die frühere. */
+function dupOf(id) {
+  for (const l of S.z ? S.z.laeufe : []) {
+    const ids = l.seitenListe.map((p) => p.id);
+    for (const p of l.seitenListe) {
+      if (!p.doppelt || ids.indexOf(p.doppelt) < 0) continue;
+      if (p.id === id) return p.doppelt;
+      if (p.doppelt === id) return p.id;
+    }
+  }
+  return null;
+}
+
+function overlap(a, b) {
+  const m = {};
+  a.forEach((x) => { m[x] = (m[x] || 0) + 1; });
+  let n = 0;
+  b.forEach((x) => { if (m[x] > 0) { m[x]--; n++; } });
+  return n;
+}
+
+async function openDup(id) {
+  const other = dupOf(id);
+  if (!other) return;
+  const both = await Promise.all([id, other].map((x) => act(() => api('seite', { seite: x }))));
+  if (!both[0] || !both[1]) return;
+  const [first, later] = both[0].nr <= both[1].nr ? both : [both[1], both[0]];
+  const ids = (p) => p.karten.filter((k) => !k.weg && k.gewaehlt).map((k) => k.gewaehlt.id);
+  const inSheet = (p) => ['senden', 'uebernommen'].indexOf(p.status) >= 0;
+  const col = (p, o) => '<div><img src="/bild/' + encodeURIComponent(p.id) + '?v=' + (p.foto || 0) + '" alt="Foto von Seite ' + p.nr + '">' +
+    '<div><b>Seite ' + p.nr + '</b> · ' + p.karten.length + ' Karten' + (inSheet(p) ? ' · schon im Sheet' : '') + '</div>' +
+    '<button class="main"' + (inSheet(o) ? ' disabled title="Seite ' + o.nr + ' ist schon im Sheet"' : '') + ' onclick="keepPage(\'' + p.id + '\',\'' + o.id + '\')">Seite ' +
+    p.nr + ' behalten</button></div>';
+  $('dlgBox').innerHTML = '<h2>Doppelt fotografiert?</h2><p>Seite ' + first.nr + ' und Seite ' + later.nr + ' haben ' + overlap(ids(first), ids(later)) +
+    ' gleiche Karten. Behältst du eine, wird die andere verworfen. Sind es verschiedene Seiten, behalte beide.</p>' +
+    '<div class="pair">' + col(first, later) + col(later, first) + '</div><div class="row" style="justify-content:flex-end">' +
+    '<button onclick="keepBoth(\'' + first.id + '\',\'' + later.id + '\')">Beide behalten (verschiedene Seiten)</button><button onclick="closeDup()">Später <kbd>Esc</kbd></button></div>';
+  $('dlg').style.display = 'flex';
+}
+
+function closeDup() { $('dlg').style.display = 'none'; }
+
+async function keepPage(keep, drop) {
+  if (!(await act(() => api('verwerfen', { seite: drop })))) return;
+  closeDup();
+  toast('Die andere Seite ist verworfen.');
+  await poll();
+  openPage(keep, true);
+}
+
+async function keepBoth(a, b) {
+  if (!(await act(() => api('beideBehalten', { seite: a, andere: b })))) return;
+  closeDup();
+  toast('Beide Seiten bleiben.');
+  await poll();
+  if (S.page) openPage(S.page.id, true);
 }
 
 function firstUnsure(page) {
@@ -421,7 +491,7 @@ function renderPage() {
   const slot = [];
   at.forEach((c, i) => { slot[c] = i; });
   const update = p.art === 'aktualisieren';
-  const doppelt = p.doppelt && findPage(p.doppelt);
+  const doppelt = findPage(dupOf(p.id));
   let head = '<div class="pagehead"><h2>Seite ' + p.nr + '</h2><span class="hint">' + esc(lauf ? runName(lauf) : '') + '</span>' +
     '<span class="sp"></span>';
   if (editable()) {
@@ -434,7 +504,7 @@ function renderPage() {
   if (p.fehler) notes += '<div class="errbox">' + esc(p.fehler) + '</div>';
   if (p.status === 'senden') notes += '<div class="warnbox">Geht gerade ins Sheet …</div>';
   if (p.status === 'uebernommen') notes += '<div class="warnbox">Diese Seite ist im Sheet.' + (p.meldung ? ' ' + esc(p.meldung) : '') + '</div>';
-  if (doppelt) notes += '<div class="warnbox">Sieht aus wie Seite ' + doppelt.nr + ' (doppelt fotografiert?). Dann diese Seite verwerfen.</div>';
+  if (doppelt) notes += '<div class="warnbox">Sieht aus wie Seite ' + doppelt.nr + ': doppelt fotografiert? <button class="small" onclick="openDup(\'' + p.id + '\')">Vergleichen</button></div>';
   if (p.unscharf && !['senden', 'uebernommen'].includes(p.status)) {
     notes += '<div class="warnbox">Das Foto ist unscharf: Die Nummern sind kaum lesbar, die Treffer gehen nur nach dem Bild. Lieber „Seite neu aufnehmen“.</div>';
   }
@@ -881,6 +951,7 @@ async function closeRun() {
 // ---------------------------------------------------------------- Tastatur
 
 document.addEventListener('keydown', (ev) => {
+  if ($('dlg').style.display === 'flex') { if (ev.key === 'Escape') closeDup(); return; }
   if (S.view !== 'seite' || !S.page || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;

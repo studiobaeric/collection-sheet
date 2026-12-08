@@ -467,6 +467,28 @@ def test_duplicate_photo_and_deleted_page(setup):
     assert s.ab.seiten[c]['nr'] == 2
 
 
+def test_duplicate_pages_are_rechecked_and_can_both_stay(setup):
+    """#78: Die spätere Seite zeigt auf die frühere; nach Verwerfen, Ändern und „beide behalten“ neu geprüft"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='D')['id']
+    a, b, c = shoot(s, rec, lauf, [1, 2, 3], [5, 6], [1, 2, 3])
+    doppelt = lambda: [p['doppelt'] for p in s.lauf_status(lauf)['seitenListe']]   # noqa: E731
+    assert doppelt() == [None, None, a]
+    s.keep_both(c, a)                                        # verschiedene Seiten: Warnung weg, bleibt weg
+    assert doppelt() == [None, None, None]
+    s.change_card(c, 0, {'variante': 'reverse'})
+    assert doppelt() == [None, None, None]
+    (d,) = shoot(s, rec, lauf, [1, 2, 3])                    # noch ein Foto davon: doppelt zur ersten
+    assert doppelt() == [None, None, None, a]
+    s.delete_page(a)                                         # die erste verworfen: c und d sind jetzt das Paar
+    assert doppelt() == [None, None, c]
+    s.change_card(d, 0, {'eigene': {'id': 'sv1-9', 'name': 'Karte 9'}})
+    s.change_card(d, 1, {'eigene': {'id': 'sv1-8', 'name': 'Karte 8'}})
+    assert doppelt() == [None, None, None]                   # nur noch eine gleiche Karte
+    with pytest.raises(app.Fehler):
+        s.keep_both(b, 'gibt-es-nicht')
+
+
 def test_blurry_preview_and_photo_are_flagged(setup, monkeypatch):
     """#74: Der PC misst die Schärfe der Karten. Unscharfe Vorschau: Das Handy löst nicht selbst aus. Unscharfes Foto:
     Hinweis am Handy und am PC. Die Schwellen kommen von echten Fotos, die Testkarten haben viel weniger Schrift."""

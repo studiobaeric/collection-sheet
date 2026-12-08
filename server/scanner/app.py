@@ -366,6 +366,19 @@ class Scanner:
                 except OSError:
                     pass
             self._renumber(page['lauf'])
+            self._doubles(self.ab.laeufe.get(page['lauf']))
+
+    def keep_both(self, page_id, other_id):
+        """PC: zwei als doppelt markierte Seiten sind verschiedene Seiten -> die Warnung kommt für dieses Paar nicht wieder"""
+        with self.lock:
+            page, other = self.ab.seiten.get(page_id), self.ab.seiten.get(other_id)
+            if not page or not other or page['lauf'] != other['lauf']:
+                raise Fehler('Diese Seiten gibt es nicht mehr.')
+            lauf = self.ab.laeufe[page['lauf']]
+            first, later = sorted((page, other), key=lambda p: lauf['seiten'].index(p['id']))
+            later['nichtDoppelt'] = sorted(set(later.get('nichtDoppelt') or []) | {first['id']})
+            self.ab.save_seite(later)
+            self._doubles(lauf)
 
     def _renumber(self, lauf_id):
         lauf = self.ab.laeufe.get(lauf_id)
@@ -449,13 +462,27 @@ class Scanner:
         ids = plan.ids_of(page)
         others = [self.ab.seiten[s] for s in lauf['seiten'] if s != page['id'] and s in self.ab.seiten
                   and self.ab.seiten[s]['status'] not in ('verworfen', 'erkennt')]
-        earlier = lauf['seiten'][:lauf['seiten'].index(page['id'])] if page['id'] in lauf['seiten'] else []
-        page['doppelt'] = next((p['id'] for p in others if p['id'] in earlier and len(ids) >= 2  # nur die spätere ist doppelt
-                                and plan.overlap(ids, plan.ids_of(p)) >= max(2, 0.8 * len(ids))), None)
+        self._doubles(lauf)
         binder = self.ab.ordner.get(page.get('ordner') or '')
         if lauf['art'] == 'aktualisieren' and binder and not page.get('ersetztFest'):
             stored = [(s, plan.ids_of(self.ab.seiten[s])) for s in binder['seiten'] if s in self.ab.seiten]
             page['ersetzt'] = plan.match(ids, stored, {p.get('ersetzt') for p in others})
+
+    def _doubles(self, lauf):
+        """Doppelt fotografiert: Jede Seite zeigt auf die erste frühere Seite des Laufs mit fast denselben Karten
+        ('doppelt'), außer der Nutzer hat beide behalten ('nichtDoppelt'). Neu nach jeder Erkennung, Änderung, Verwerfen."""
+        seen = []
+        for sid in lauf['seiten'] if lauf else []:
+            p = self.ab.seiten.get(sid)
+            if not p or p['status'] in ('verworfen', 'erkennt'):
+                continue
+            ids = plan.ids_of(p)
+            new = next((q['id'] for q in seen if len(ids) >= 2 and q['id'] not in (p.get('nichtDoppelt') or [])
+                        and plan.overlap(ids, plan.ids_of(q)) >= max(2, 0.8 * len(ids))), None)
+            if p.get('doppelt') != new:
+                p['doppelt'] = new
+                self.ab.save_seite(p)
+            seen.append(p)
 
     # ------------------------------------------------------------------
     # Prüfen am PC
