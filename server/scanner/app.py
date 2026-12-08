@@ -29,7 +29,7 @@ PHOTO_MAX = 2400            # lange Seite des gespeicherten Fotos
 SCAN_MAX = 3000             # so groß erkennt der Scanner (wie bei der Messung, scanner.measure)
 UNSURE_SCORE = 0.75         # darunter ist der beste Treffer unsicher
 UNSURE_GAP = 0.03           # oder eine andere Karte liegt so knapp dahinter, und die Nummer passt nicht
-SHOW = 6                    # so viele Treffer je Karte sieht die PC-Seite
+SHOW = 12                   # so viele Treffer je Karte sieht die PC-Seite (zwei Reihen, #80)
 MAX_FACH = 60               # Fächer im Raster der PC-Seite (wächst mit der Zahl der Karten)
 # Schärfe einer Seite (Median der Karten, vision.sharpness), gemessen an Erics HD-Fotos (#74): scharf 13,6 bis 23,6;
 # mit 1,5 Pixeln Unschärfe (Gauß, auf SCAN_MAX) nur 5,9 bis 9,4, dann liest der Scanner 11 statt 33 von 55 Nummern.

@@ -38,7 +38,7 @@ header .pill.bad { background: var(--err); }
 header button { background: rgba(255,255,255,.12); color: #fff; border-color: transparent; }
 #layout { display: flex; height: calc(100% - 50px); }
 #side { width: 180px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: var(--box); padding: 12px; }
-#main { flex: 1; overflow: auto; padding: 14px 18px 40px; }
+#main { flex: 1; overflow: auto; padding: 14px 18px; }
 .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0 0 12px; }
 .run h3 { margin: 0 0 2px; font-size: 14px; }
 .run .sub { color: var(--mut); font-size: 12px; margin-bottom: 6px; }
@@ -65,22 +65,22 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .pagehead h2 { margin: 0; font-size: 18px; }
 .pagehead .sp { flex: 1; }
 .review { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-#cardPanel { flex: 1 1 300px; min-width: 280px; max-height: calc(100vh - 140px); overflow-y: auto; }
+#cardPanel { flex: 1 1 300px; min-width: 280px; height: calc(100vh - 78px); min-height: 420px; }
 .photocol { flex: none; }
 .photo { position: relative; }
 .photo img { width: 100%; display: block; border-radius: 8px; background: #000; }
-.photo svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.photo > svg { position: absolute; inset: 0; width: 100%; height: 100%; }
 .photo polygon { fill: rgba(255, 203, 5, .08); stroke: var(--acc); stroke-width: 2px; vector-effect: non-scaling-stroke; cursor: pointer; }
 .photo polygon.unsure { stroke: var(--warn); }
 .photo polygon.weg { stroke: #999; stroke-dasharray: 4 3; fill: rgba(0,0,0,.25); }
 .photo polygon.sel { stroke: var(--acc2); stroke-width: 4px; fill: rgba(42, 111, 219, .15); }
 .photo polygon.busy { stroke-dasharray: 6 4; }
-.photo.edit svg { cursor: crosshair; touch-action: none; }
+.photo.edit > svg { cursor: crosshair; touch-action: none; }
 .photo.edit polygon { cursor: move; }
 .photo .hd { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--acc2);
   cursor: crosshair; touch-action: none; }
-.phototools { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
-.phototools button { white-space: nowrap; }
+.photo .acts { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 8px; }
+.fab { position: fixed; right: 34px; bottom: 24px; z-index: 6; padding: 9px 18px; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
 .photo text { font: bold 0.035px system-ui; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 0.006px; pointer-events: none; }
 .grid { flex: none; display: grid; gap: 10px; }
 .cell { position: relative; border-radius: 10px; background: #e9ebee; min-height: 120px; border: 3px solid transparent; cursor: pointer; overflow: hidden; }
@@ -103,47 +103,34 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .cell.over { outline: 3px dashed var(--acc2); outline-offset: -3px; }
 
 .panel { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 16px; }
-.panel.card { margin-top: 0; }
+.panel.card { margin-top: 0; height: 100%; display: flex; flex-direction: column; padding-bottom: 58px; }
 .panel.card h3 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#cardPanel { container-type: inline-size; }
-.cardhead { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.cardhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .cardhead .tag { flex: none; border-radius: 9px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
 .cardhead .sp { flex: 1; }
 button.icon { padding: 5px; line-height: 0; }
 .pic { position: relative; }
 .pic img { display: block; width: 100%; border-radius: 8px; background: #eee; }
-.pic .cam { position: absolute; right: 6px; bottom: 6px; border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+button.over { border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
+.pic .over { position: absolute; right: 6px; bottom: 6px; }
 .zoom { transition: transform .12s ease, box-shadow .12s ease; }
 .zoom:hover { transform: scale(1.12); position: relative; z-index: 1; box-shadow: 0 8px 22px rgba(0, 0, 0, .28); }
-.info .fields { display: grid; grid-template-columns: max-content minmax(0, 190px); gap: 4px 8px; align-items: center; margin: 8px 0 0; }
-.info .fields label { display: contents; }
+.info .fields { margin: 6px 0 0; gap: 8px; }
 .info .fields select { padding: 3px 6px; }
-.hitshead { font-weight: 600; margin: 10px 0 6px; display: flex; align-items: center; gap: 8px; }
-.hits .tile { width: auto; }
+.top { display: flex; gap: 12px; align-items: flex-start; flex: none; }
+.pics { display: flex; gap: 8px; flex: none; }
+.pic { width: 100px; }
+.info { flex: 1; min-width: 0; }
+.hitshead { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; flex: none; }
+.hitshead b { white-space: nowrap; }
+.hitshead input { flex: 1; min-width: 0; }
+/* nur die Treffer scrollen; Rand innen, damit vergrößerte Karten nicht abgeschnitten werden */
+.hitsbox { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 10px 8px; }
+.tiles.hits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.hits .tile { width: auto; position: relative; }
+.hits .tile .pct { position: absolute; right: 4px; top: 4px; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 600; background: rgba(0, 0, 0, .72); color: #fff; }
 .hits .tile .l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* Varianten der Kartenansicht (#80), Erics Wahl steht noch aus: a eine Reihe, b zwei Spalten, c Liste */
-.v-a .top, .v-c .top { display: flex; gap: 12px; align-items: flex-start; position: sticky; top: 0; z-index: 2; background: var(--box); padding-bottom: 6px; }
-.v-a .pics, .v-c .pics { display: flex; gap: 8px; flex: none; }
-.v-a .pic { width: 120px; }
-.v-c .pic { width: 110px; }
-.v-a .info, .v-c .info { flex: 1; min-width: 0; }
-.v-a .hits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; }
-.v-b .cols { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 16px; align-items: start; }
-.v-b .left { position: sticky; top: 0; z-index: 2; background: var(--box); }
-.v-b .pics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 8px; }
-.v-b .hits { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.v-b .right > .hitshead:first-child { margin-top: 0; }
-@container (max-width: 540px) { .v-b .cols { grid-template-columns: 1fr; } .v-b .left { position: static; } }
-.hitlist { display: flex; flex-direction: column; gap: 4px; }
-.hitrow { display: grid; grid-template-columns: 14px 24px minmax(0, 1fr) auto 44px 62px; gap: 10px; align-items: center; padding: 2px 8px;
-  border: 2px solid transparent; border-radius: 8px; background: #f3f4f6; cursor: pointer; white-space: nowrap; }
-.hitrow:hover { border-color: #b9bec5; }
-.hitrow.sel { border-color: var(--acc2); }
-.hitrow .key { font-weight: 700; color: var(--mut); }
-.hitrow img.card { width: 24px; display: block; border-radius: 3px; transform-origin: left center; transition: transform .12s ease; }
-.hitrow:hover img.card { transform: scale(4.5); position: relative; z-index: 1; box-shadow: 0 6px 18px rgba(0, 0, 0, .3); }
-.hitrow b { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.hitrow .p { text-align: right; }
+.hits .tile .ok { color: var(--ok); font-weight: 600; }
 .fields { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 .fields label { display: flex; flex-direction: column; gap: 2px; color: var(--mut); font-size: 12px; }
 .tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
@@ -151,13 +138,13 @@ button.icon { padding: 5px; line-height: 0; }
 .tile:hover { border-color: #b9bec5; }
 .tile.sel { border-color: var(--acc2); }
 .tile img.card { width: 100%; aspect-ratio: 245 / 342; object-fit: cover; display: block; }
-.tile div { font-size: 11px; padding: 3px 5px; line-height: 1.3; }
+.tile div { font-size: 11px; padding: 2px 5px; line-height: 1.3; }
 .sym { height: 1.25em; width: auto; max-width: 3.2em; object-fit: contain; vertical-align: -0.3em; }
 .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 6px 0; }
 table.list { border-collapse: collapse; width: 100%; margin: 6px 0 12px; }
 table.list td, table.list th { border-bottom: 1px solid var(--line); padding: 5px 8px; text-align: left; vertical-align: middle; }
 table.list th { color: var(--mut); font-weight: 600; font-size: 12px; }
-#toast { position: fixed; right: 16px; bottom: 16px; max-width: 420px; padding: 10px 14px; border-radius: 10px; background: #1d2125; color: #fff; display: none; z-index: 9; }
+#toast { position: fixed; right: 16px; bottom: 80px; max-width: 420px; padding: 10px 14px; border-radius: 10px; background: #1d2125; color: #fff; display: none; z-index: 9; }
 #toast.err { background: var(--err); }
 kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4px; padding: 0 4px; font-size: 12px; background: #fff; }
 </style>
@@ -196,7 +183,6 @@ const STATUS = { erkennt: ['wird erkannt', 'busy'], bereit: ['noch nicht geprüf
 const PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 342">' +
   '<rect width="245" height="342" rx="12" fill="#dfe2e6"/><text x="122" y="178" font-size="24" text-anchor="middle" fill="#80868b" font-family="Arial">kein Bild</text></svg>');
 
-const ANSICHT = ['a', 'b', 'c'].indexOf(new URLSearchParams(location.search).get('ansicht')) >= 0 ? new URLSearchParams(location.search).get('ansicht') : 'b';
 const ICON = (d) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>';
 const KAMERA = ICON('<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>');
 const MUELL = ICON('<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>');
@@ -545,13 +531,6 @@ function renderPage() {
   at.forEach((c, i) => { slot[c] = i; });
   const update = p.art === 'aktualisieren';
   const doppelt = findPage(dupOf(p.id));
-  let head = '<div class="pagehead"><h2>Seite ' + p.nr + '</h2><span class="hint">' + esc(lauf ? runName(lauf) : '') + '</span>' +
-    '<span class="sp"></span>';
-  if (editable()) {
-    head += '<button onclick="askPhone(null)">Seite neu aufnehmen</button><button onclick="discard()">Verwerfen</button>' +
-      '<button class="main" onclick="accept()" title="Enter">' + (update ? 'Geprüft' : (p.status === 'fehler' && p.karten.length ? 'Nochmal ins Sheet' : 'Übernehmen')) + ' <kbd>Enter</kbd></button>';
-  }
-  head += '</div>';
   let notes = '';
   if (p.status === 'erkennt') notes += '<div class="warnbox">Der Scanner erkennt die Karten noch …</div>';
   if (p.fehler) notes += '<div class="errbox">' + esc(p.fehler) + '</div>';
@@ -575,11 +554,13 @@ function renderPage() {
     S.card + ',' + c + ')"></div>').join('') : '';
   // Foto, Raster und gewählte Karte nebeneinander: Foto und Raster so groß, dass sie ganz ins Fenster passen (Höhe)
   const wh = p.breite && p.hoehe ? p.breite / p.hoehe : 3 / 4;
+  // Seite neu aufnehmen und verwerfen unten links am Foto, Übernehmen schwebt unten rechts (#80); Rechteck löschen: Entf oder Rücktaste
   const photo = '<div class="photocol" style="width:min(30vw, calc((100vh - 190px) * ' + wh.toFixed(4) + '))"><div class="photo' + (ed ? ' edit' : '') + '"><img src="/bild/' +
     encodeURIComponent(p.id) + '?v=' + (p.foto || 0) + '" alt="Foto der Seite" style="aspect-ratio:' + wh.toFixed(4) + '"><svg id="photoSvg" viewBox="0 0 1 1" preserveAspectRatio="none" ' +
-    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + '</div>' + (ed ? '<div class="phototools"><span class="hint">Rechteck ziehen: verschieben, ' +
-    'an den Ecken: anpassen, auf freier Fläche aufziehen: neue Karte.</span>' + (sel ? '<button onclick="deleteQuad()">Rechteck ' + (S.card + 1) + ' löschen</button>' : '') +
-    '</div>' : '') + '</div>';
+    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + (ed ? '<div class="acts"><button class="icon over" title="Seite neu aufnehmen" onclick="askPhone(null)">' +
+    KAMERA + '</button><button class="icon over" title="Seite verwerfen" onclick="discard()">' + MUELL + '</button></div>' : '') + '</div></div>';
+  const fab = ed ? '<button class="main fab" onclick="accept()">' + (update ? 'Geprüft' : (p.status === 'fehler' && p.karten.length ? 'Nochmal ins Sheet' : 'Übernehmen')) +
+    ' <kbd>Enter</kbd></button>' : '';
   let grid = '<div class="grid" style="grid-template-columns:repeat(' + cols + ',1fr);width:min(27vw, calc((100vh - 190px) / ' +
     (rows * 1.42).toFixed(2) + ' * ' + cols + '))">';
   // Karten ins andere Fach ziehen, auf eine Karte gezogen tauschen die beiden
@@ -597,8 +578,8 @@ function renderPage() {
   };
   for (let c = 0; c < cols * rows; c++) grid += slot[c] == null ? '<div class="cell empty"' + drop(c) + '></div>' : cell(slot[c], c);
   grid += '</div>';
-  $('view').innerHTML = head + notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
-    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>';
+  $('view').innerHTML = notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
+    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>' + fab;
   renderCard();
 }
 
@@ -623,45 +604,39 @@ function renderCard() {
   const a = k.weg ? 'weg' : (k.info && k.info.aktion) || 'neu', stand = STAND[a] || [a, ''];
   // Weglassen: Mülleimer oben rechts, Nahaufnahme: Kamera am Foto (#80)
   const head = '<div class="cardhead"><h3>Karte ' + (i + 1) + ': ' + esc(g ? g.name : 'keine Karte') + '</h3><span class="tag ' + a + '" title="' + stand[1] + '">' +
-    stand[0] + '</span><span class="sp"></span>' + (ed ? '<button class="icon" title="' + (k.weg ? 'Doch übernehmen' : 'Weglassen') + ' (Entf)" onclick="setWeg(' +
+    stand[0] + '</span><span class="sp"></span>' + (ed ? '<button class="icon" title="' + (k.weg ? 'Doch übernehmen' : 'Weglassen') + '" onclick="setWeg(' +
     !k.weg + ')">' + (k.weg ? ZURUECK : MUELL) + '</button>' : '') + '</div>';
   const pics = '<div class="pics"><div class="pic zoom" title="Foto"><img src="data:image/jpeg;base64,' + k.bild + '" alt="Foto der Karte">' +
-    (ed ? '<button class="icon cam" title="Nahaufnahme am Handy" onclick="askPhone(' + i + ')">' + KAMERA + '</button>' : '') + '</div>' +
+    (ed ? '<button class="icon over" title="Nahaufnahme am Handy" onclick="askPhone(' + i + ')">' + KAMERA + '</button>' : '') + '</div>' +
     '<div class="pic zoom" title="Erkannt">' + cardImg(g, k.sprache, 'high') + '</div></div>';
   const sel = (name, key, list, v) => '<label>' + name + '<select onchange="change({' + key + ':this.value})">' + options(list, v) + '</select></label>';
-  const info = '<div class="info">' + (g ? '<div>' + setSym(g) + ' ' + esc(numText(g)) + (g.score != null ? ' · Ähnlichkeit ' + Math.round(g.score * 100) + ' %' :
+  const info = '<div class="info">' + head + (g ? '<div>' + setSym(g) + ' ' + esc(numText(g)) + (g.score != null ? ' · Ähnlichkeit ' + Math.round(g.score * 100) + ' %' :
     ' · selbst gewählt') + '</div>' : '') + '<div class="hint" title="' + esc(k.nummer || '') + '">Gelesen: ' + esc(k.nummerEingabe || readNum(k.nummer) || '–') +
     (g && g.numberMatch ? ' (passt)' : '') + '</div>' + (k.nah ? '<div class="hint">aus der Nahaufnahme</div>' : '') +
     (k.nahLaeuft ? '<div class="hint">Nahaufnahme wird erkannt …</div>' : '') + exemplarHtml(k, ed) +
     (ed ? '<div class="fields">' + sel('Variante', 'variante', VARIANTS, k.variante) + sel('Zustand', 'zustand', CONDS, k.zustand) +
       sel('Sprache', 'sprache', LANGS, k.sprache) + '</div>' : '') + '</div>';
-  const find = ed ? '<div class="row"><input type="text" id="q" data-focus="suche" placeholder="Nummer oder Name, z. B. 28/102 oder Glurak 4/102" style="flex:1;min-width:0" value="' +
-    esc(s ? s.q : '') + '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();findCard()}"><button onclick="findCard()">Suchen</button></div>' : '';
-  // Suchergebnisse stehen an der Stelle der anderen Treffer
-  let hits = '';
+  // Suchfeld in der Zeile über den Treffern; Suchergebnisse stehen an der Stelle der Treffer, nur dieser Teil scrollt
+  const find = ed ? '<input type="text" id="q" data-focus="suche" placeholder="Nummer oder Name, z. B. 28/102 oder Glurak 4/102" value="' + esc(s ? s.q : '') +
+    '" onkeydown="if(event.key===\'Enter\'){event.preventDefault();findCard()}"><button onclick="findCard()">Suchen</button>' : '';
+  let title = '', hits = '';
   if (s) {
-    hits = '<div class="hitshead">Suche „' + esc(s.q) + '“<button class="small" onclick="S.search=null;renderCard()">Zurück zu den Treffern</button></div>' + s.html +
-      hitsHtml(s.cards.map((c) => ({ c: c, lang: 'EN' })), (n) => 'pickFound(' + n + ')');
-  } else if (ed && k.kandidaten.length) {
-    hits = '<div class="hitshead" data-focus="treffer" tabindex="-1">Andere Treffer <span class="hint">(Taste 1 bis ' + k.kandidaten.length + ')</span></div>' +
-      hitsHtml(k.kandidaten.map((c, n) => ({ c: c, lang: k.sprache, key: n + 1, sel: !k.eigene && k.wahl === n })), (n) => 'change({wahl:' + n + '})');
+    title = '<b>Suche</b><button class="small" onclick="S.search=null;renderCard()">Zurück zu den Treffern</button>';
+    hits = s.html + hitsHtml(s.cards.map((c) => ({ c: c, lang: 'EN' })), (n) => 'pickFound(' + n + ')');
+  } else if (k.kandidaten.length) {
+    title = '<b data-focus="treffer" tabindex="-1">Andere Treffer</b><span class="hint">(Taste 1 bis ' + Math.min(9, k.kandidaten.length) + ')</span>';
+    if (ed) hits = hitsHtml(k.kandidaten.map((c, n) => ({ c: c, lang: k.sprache, key: n + 1, sel: !k.eigene && k.wahl === n })), (n) => 'change({wahl:' + n + '})');
   }
-  const body = ANSICHT === 'b' ? '<div class="cols"><div class="left">' + pics + info + find + '</div><div class="right">' + hits + '</div></div>' :
-    '<div class="top">' + pics + info + '</div>' + find + hits;
-  box.innerHTML = '<div class="panel card v-' + ANSICHT + '">' + head + body + '</div>';
+  box.innerHTML = '<div class="panel card"><div class="top">' + pics + info + '</div>' + (ed ? '<div class="hitshead">' + title + find + '</div>' +
+    '<div class="hitsbox">' + hits + '</div>' : '') + '</div>';
 }
 
-/** Treffer oder Suchergebnisse: Kacheln (a: eine Reihe, b: drei je Reihe) oder Liste (c). Ziehen die Maus drüber, wird die Karte größer. */
+/** Treffer oder Suchergebnisse als Kacheln, 6 je Reihe. Fährt die Maus drüber, wird die Karte größer. */
 function hitsHtml(list, click) {
-  const pct = (h) => (h.c.score != null ? Math.round(h.c.score * 100) + ' %' : '');
-  if (ANSICHT === 'c') {
-    return '<div class="hitlist">' + list.map((h, n) => '<div class="hitrow' + (h.sel ? ' sel' : '') + '" onclick="' + click(n) + '"><span class="key">' + (h.key || '') +
-      '</span>' + cardImg(h.c, h.lang) + '<b>' + esc(h.c.name) + '</b><span>' + setSym(h.c) + ' ' + esc(numText(h.c)) + '</span><span class="p">' + pct(h) +
-      '</span><span class="hint">' + (h.c.numberMatch ? 'Nr. passt' : '') + '</span></div>').join('') + '</div>';
-  }
   return '<div class="tiles hits">' + list.map((h, n) => '<div class="tile zoom' + (h.sel ? ' sel' : '') + '" onclick="' + click(n) + '">' + cardImg(h.c, h.lang) +
-    '<div><span class="l">' + (h.key ? '<b>' + h.key + '.</b> ' : '') + esc(h.c.name) + '</span><span class="l">' + setSym(h.c) + ' ' + esc(numText(h.c)) +
-    '</span><span class="l">' + [pct(h), h.c.numberMatch ? 'Nr. passt' : ''].filter(Boolean).join(' · ') + '</span></div></div>').join('') + '</div>';
+    (h.c.score != null ? '<span class="pct" title="Ähnlichkeit zum Foto">' + Math.round(h.c.score * 100) + ' %</span>' : '') +
+    '<div><span class="l">' + (h.key ? '<b>' + h.key + '.</b> ' : '') + esc(h.c.name) + '</span><span class="l">' + setSym(h.c) + ' ' +
+    (h.c.numberMatch ? '<span class="ok" title="Nummer passt">' + esc(numText(h.c)) + ' ✓</span>' : esc(numText(h.c))) + '</span></div></div>').join('') + '</div>';
 }
 
 function exemplarHtml(k, ed) {
@@ -1035,8 +1010,9 @@ document.addEventListener('keydown', (ev) => {
   } else if (ev.key === 'Enter') {
     ev.preventDefault();
     accept();
-  } else if (ev.key === 'Delete' && editable() && n) {
-    setWeg(!p.karten[S.card].weg);
+  } else if ((ev.key === 'Delete' || ev.key === 'Backspace') && editable() && n) {
+    ev.preventDefault();
+    deleteQuad();
   } else if (/^[1-9]$/.test(ev.key) && editable() && n) {
     const k = p.karten[S.card], w = Number(ev.key) - 1;
     if (w < k.kandidaten.length) change({ wahl: w });
