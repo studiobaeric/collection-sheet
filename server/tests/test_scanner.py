@@ -233,6 +233,24 @@ def test_scan_given_rectangles_instead_of_searching(reader):
     assert np.abs(np.float32(res[0]['quad']) * [w, h] - corners[4]).max() < 1
 
 
+def test_card_vector_gives_the_same_similarity_as_the_hits(reader):
+    """PC-Suche (#77): Mit dem gespeicherten Bildvektor bekommt jede Karte im Index dieselbe Ähnlichkeit wie bei den
+    Treffern, auch eine außerhalb der Treffer. Unbekannte ids und ein Vektor eines anderen Modells bleiben leer."""
+    cards = [card_image(i, NUMBERS[i]) for i in range(9)]
+    metas = [meta(i, NUMBERS[i]) for i in range(9)]
+    page, corners = binder_page(cards)
+    index = make_index(cards, metas)
+    res = vision.scan(page, index, fake_embed, reader, top=2, whole=False, quads=[corners[4]], vector=True)
+    ids = [m['id'] for m in metas]
+    got = vision.similarity(index, res[0]['vektor'], ids + ['gibt-es-nicht'])
+    assert sorted(got) == sorted(ids)
+    for c in res[0]['candidates']:
+        assert abs(got[c['id']] - c['score']) < 2e-3        # float16 im Vektor
+    assert max(got, key=got.get) == metas[4]['id']
+    assert vision.similarity(index, base64.b64encode(np.zeros(7, np.float16).tobytes()).decode(), ids) == {}
+    assert 'vektor' not in vision.scan(page, index, fake_embed, reader, whole=False, quads=[corners[4]])[0]
+
+
 def test_single_card_filling_the_photo(reader):
     card = card_image(3, '58/198')
     index = make_index([card_image(i, NUMBERS[i]) for i in range(9)], [meta(i, NUMBERS[i]) for i in range(9)])

@@ -102,8 +102,13 @@ class FakeRecognizer:
                     else (np.float64(quads[n]) / [w, h]).round(4).tolist())
             out.append({'crop': '', 'quad': quad, 'number': '%d/198' % i,
                         'candidates': [dict(card(i), score=0.9, numberMatch=True),
-                                       dict(card(i, set_id='sv2'), score=0.8, numberMatch=False)], 'lang': 'DE'})
+                                       dict(card(i, set_id='sv2'), score=0.8, numberMatch=False)], 'lang': 'DE',
+                        'vektor': 'v%d' % i})
         return out
+
+    def similar(self, vektor, ids):
+        """wie vision.similarity: nur ids aus dem Index (sv1-…), die eigene Karte am ähnlichsten"""
+        return {i: 0.5 if i == 'sv1-' + vektor[1:] else 0.25 for i in ids if i.startswith('sv1-')}
 
 
 JPEG = cv2.imencode('.jpg', np.full((120, 90, 3), 128, np.uint8))[1].tobytes()
@@ -408,6 +413,21 @@ def test_rectangles_can_be_moved_added_and_deleted(setup):
     assert [r['variant'] for r in sheet.rows if r['id'] == 'sv1-7'] == ['reverse']
     with pytest.raises(app.Fehler):
         s.delete_card(p, 0)                                  # schon im Sheet
+
+
+def test_search_hits_get_the_similarity_of_the_card(setup):
+    """PC-Suche (#77): Werte aus dem Bildvektor der Karte, der auf dem PC bleibt; ohne Vektor (vor 1.3.1 erkannt) keine"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='S')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    assert s.similar(p, 1, ['sv1-2', 'sv1-5', 'xy-1']) == {'werte': {'sv1-2': 0.5, 'sv1-5': 0.25}}
+    assert all('vektor' not in k for k in s.page_detail(p)['karten'])
+    del s.ab.seiten[p]['karten'][0]['vektor']               # Seite, die 1.3.0 erkannt hat
+    assert s.similar(p, 0, ['sv1-1']) == {'werte': {}}
+    assert s.similar(p, 5, ['sv1-1']) == {'werte': {}}      # diese Karte gibt es nicht (mehr)
+    rec.pages.append([7])
+    s.set_quad(p, 0, [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]])
+    assert s.similar(p, 0, ['sv1-7']) == {'werte': {'sv1-7': 0.5}}   # neu erkannt: wieder mit Vektor
 
 
 def test_cards_move_in_the_grid(setup):

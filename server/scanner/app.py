@@ -81,11 +81,13 @@ def card_of(res, lang=''):
     """Ergebnis von vision.scan für eine Karte -> Karte der Seite"""
     return {'quad': res['quad'], 'bild': res['crop'], 'nummer': res['number'], 'kandidaten': res['candidates'],
             'wahl': 0, 'eigene': None, 'sprache': res.get('lang') or lang, 'variante': 'base', 'zustand': '',
-            'weg': False, 'neuesExemplar': False, 'exemplar': '', 'unsicher': unsure(res['candidates'])}
+            'weg': False, 'neuesExemplar': False, 'exemplar': '', 'unsicher': unsure(res['candidates']),
+            'vektor': res.get('vektor')}
 
 
 class Scanner:
-    """Zustand und Abläufe; web.py ruft die Methoden auf. recognize(img, whole, quads=None) -> vision.scan-Ergebnis"""
+    """Zustand und Abläufe; web.py ruft die Methoden auf. recognize(img, whole, quads=None) -> vision.scan-Ergebnis,
+    recognize.similar(vektor, ids) -> {id: Ähnlichkeit} (vision.similarity)"""
 
     def __init__(self, folder, recognize=None, connect=tabelle.Tabelle):
         self.ab = ablage.Ablage(os.path.join(folder, 'scanner'))
@@ -521,12 +523,24 @@ class Scanner:
             for i, c in enumerate(page.get('karten') or []):
                 k = dict(c, info=infos[i] if i < len(infos) else {}, gewaehlt=plan.chosen(dict(c, weg=False)))
                 k['kandidaten'] = c['kandidaten'][:SHOW]
+                k.pop('vektor', None)
                 karten.append(k)
             stored = binder['seiten'] if binder else []
             out.update(karten=karten, art=lauf['art'], modus=lauf.get('modus'), zuordnen=lauf['zuordnen'],
                        ordner=binder['name'] if binder else '', faecher=binder['faecher'] if binder else 9,
                        ersetztNr=stored.index(page['ersetzt']) + 1 if page.get('ersetzt') in stored else None)
             return out
+
+    def similar(self, page_id, i, ids):
+        """PC-Suche: Ähnlichkeit der Karte i zu den gefundenen Karten -> {'werte': {id: Ähnlichkeit}}. Leer bei Karten
+        ohne Bildvektor (vor 1.3.1 erkannt) und solange die Kartendaten laden."""
+        with self.lock:
+            page = self.ab.seiten.get(page_id)
+            karten = (page or {}).get('karten') or []
+            vec = karten[int(i)].get('vektor') if 0 <= int(i) < len(karten) else None
+        if not vec or not self.ready.is_set():
+            return {'werte': {}}
+        return {'werte': self.recognize.similar(vec, [str(x) for x in ids][:200])}
 
     def _editable(self, page_id):
         page = self.ab.seiten.get(page_id)
@@ -834,7 +848,9 @@ def load_recognizer(folder, say=print):
     reader = vision.NumberReader()
 
     def recognize(img, whole, quads=None):
-        return vision.scan(img, index, embed, reader, top=30, whole=whole, read_lang=reader.lang, quads=quads)
+        return vision.scan(img, index, embed, reader, top=30, whole=whole, read_lang=reader.lang, quads=quads,
+                           vector=True)
+    recognize.similar = lambda vektor, ids: vision.similarity(index, vektor, ids)
     return recognize, len(index['meta'])
 
 

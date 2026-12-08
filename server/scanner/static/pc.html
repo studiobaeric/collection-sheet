@@ -734,14 +734,14 @@ async function search() {
       if (!SEARCH) throw new Error('Die Suche aus dem Sheet ließ sich nicht laden.');
     }
     const nn = SEARCH.split(q, '');
-    showResults(await runDirect(SEARCH.search({ name: nn.name, number: nn.number, set: '' })), i);
+    await showResults(await runDirect(SEARCH.search({ name: nn.name, number: nn.number, set: '' })), i);
   } catch (e) {
     S.search.html = '<p class="err">' + esc(e.message) + '</p>';
     if (S.card === i) renderCard();
   }
 }
 
-function showResults(res, i) {
+async function showResults(res, i) {
   const s = S.search;
   if (!s || s.karte !== i) return;
   const notes = (res.notes || []).map((n) => '<div class="hint">' + esc(n) + '</div>').join('');
@@ -754,8 +754,19 @@ function showResults(res, i) {
     return;
   }
   s.cards = res.cards || [];
-  s.html = notes + (s.cards.length ? '<div class="tiles">' + s.cards.map((c, n) => '<div class="tile" onclick="pickFound(' + n + ')">' + cardImg(c, 'EN') +
-    '<div>' + esc(c.name) + '<br>' + setSym(c) + ' ' + esc(c.localId) + (c.setSize ? '/' + esc(c.setSize) : '') + '</div></div>').join('') + '</div>' :
+  if (s.cards.length) {
+    try {  // Ähnlichkeit zum Foto wie bei „Andere Treffer“; Karten ohne Wert (nicht in der Datenbank) ans Ende
+      const w = (await api('aehnlich', { seite: s.seite, karte: i, ids: s.cards.map((c) => c.id) })).werte || {};
+      const v = (c) => (c.score == null ? -2 : c.score);
+      s.cards.forEach((c) => { c.score = w[c.id]; });
+      s.cards.sort((a, b) => v(b) - v(a));
+    } catch (e) { /* dann in der Reihenfolge der Suche */ }
+    if (S.search !== s) return;
+  }
+  const sorted = s.cards.some((c) => c.score != null);
+  s.html = notes + (s.cards.length ? (sorted ? '<div class="hint">Nach Ähnlichkeit zum Foto sortiert</div>' : '') + '<div class="tiles">' +
+    s.cards.map((c, n) => '<div class="tile" onclick="pickFound(' + n + ')">' + cardImg(c, 'EN') + '<div>' + esc(c.name) + '<br>' + setSym(c) + ' ' +
+    esc(c.localId) + (c.setSize ? '/' + esc(c.setSize) : '') + (c.score != null ? '<br>' + Math.round(c.score * 100) + ' %' : '') + '</div></div>').join('') + '</div>' :
     '<p class="hint">Keine Karte gefunden.</p>');
   renderCard();
 }
@@ -772,7 +783,7 @@ async function pickSet(id) {
   const s = S.search, i = s.karte;
   try {
     const card = await runDirect(SEARCH.setNumber(id, s.number));
-    showResults({ cards: card ? [card] : [] }, i);
+    await showResults({ cards: card ? [card] : [] }, i);
   } catch (e) { toast(e.message, true); }
 }
 

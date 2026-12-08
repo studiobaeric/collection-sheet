@@ -214,6 +214,7 @@ def pc_handler(scanner, info):
             'verbinden': lambda d: {'tabelle': s.set_code(d.get('code', '')).get('tabelle', '')},
             'neuLaden': neu_laden,
             'suche': lambda d: {'quelltext': s.sheet_call('suche').get('quelltext')},
+            'aehnlich': lambda d: s.similar(d['seite'], d['karte'], d.get('ids') or []),
             'uebersetzen': lambda d: {'name': s.sheet_call('uebersetzen', name=str(d.get('name', ''))).get('name')},
         }
 
