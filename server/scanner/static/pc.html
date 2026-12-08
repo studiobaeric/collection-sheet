@@ -65,7 +65,7 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .pagehead h2 { margin: 0; font-size: 18px; }
 .pagehead .sp { flex: 1; }
 .review { display: flex; gap: 16px; align-items: flex-start; flex-wrap: wrap; }
-#cardPanel { flex: 1 1 300px; min-width: 280px; height: calc(100vh - 78px); min-height: 420px; }
+#cardPanel { flex: 1 1 300px; min-width: 280px; height: calc(100vh - 78px); min-height: 420px; container-type: inline-size; }
 .photocol { flex: none; }
 .photo { position: relative; }
 .photo img { width: 100%; display: block; border-radius: 8px; background: #000; }
@@ -79,8 +79,10 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .photo.edit polygon { cursor: move; }
 .photo .hd { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--acc2);
   cursor: crosshair; touch-action: none; }
-.photo .acts { position: absolute; left: 8px; bottom: 8px; display: flex; gap: 8px; }
 .fab { position: fixed; right: 34px; bottom: 24px; z-index: 6; padding: 9px 18px; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
+/* Seite neu aufnehmen und verwerfen: unten links unter dem Foto; ohne left bleibt der Block waagrecht an seinem Platz im Fluss, also bündig mit dem Foto */
+.pageacts { position: fixed; bottom: 24px; z-index: 6; display: flex; gap: 8px; }
+.pageacts button { padding: 10px 11px; line-height: 0; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
 .photo text { font: bold 0.035px system-ui; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 0.006px; pointer-events: none; }
 .grid { flex: none; display: grid; gap: 10px; }
 .cell { position: relative; border-radius: 10px; background: #e9ebee; min-height: 120px; border: 3px solid transparent; cursor: pointer; overflow: hidden; }
@@ -105,7 +107,7 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .panel { background: var(--box); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; margin-top: 16px; }
 .panel.card { margin-top: 0; height: 100%; display: flex; flex-direction: column; padding-bottom: 58px; }
 .panel.card h3 { margin: 0; font-size: 16px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cardhead { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+.cardhead { grid-area: head; display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
 .cardhead .tag { flex: none; border-radius: 9px; padding: 1px 8px; font-size: 12px; font-weight: 600; }
 .cardhead .sp { flex: 1; }
 button.icon { padding: 5px; line-height: 0; }
@@ -117,20 +119,32 @@ button.over { border-radius: 50%; background: rgba(255, 255, 255, .92); box-shad
 .zoom:hover { transform: scale(1.12); position: relative; z-index: 1; box-shadow: 0 8px 22px rgba(0, 0, 0, .28); }
 .info .fields { margin: 6px 0 0; gap: 8px; }
 .info .fields select { padding: 3px 6px; }
-.top { display: flex; gap: 12px; align-items: flex-start; flex: none; }
-.pics { display: flex; gap: 8px; flex: none; }
+/* Kopf und Angaben rechts neben den beiden Bildern; ist die Kartenansicht schmal, steht der Kopf über die ganze Breite (unten) */
+.top { display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "pics head" "pics info"; grid-template-rows: auto 1fr; column-gap: 12px; flex: none; }
+.pics { grid-area: pics; display: flex; gap: 8px; align-self: start; }
 .pic { width: 100px; }
-.info { flex: 1; min-width: 0; }
+.info { grid-area: info; min-width: 0; }
 .hitshead { display: flex; align-items: center; gap: 8px; margin: 8px 0 0; flex: none; }
-.hitshead b { white-space: nowrap; }
+.hitshead b, .nw { white-space: nowrap; }
 .hitshead input { flex: 1; min-width: 0; }
 /* nur die Treffer scrollen; Rand innen, damit vergrößerte Karten nicht abgeschnitten werden */
 .hitsbox { flex: 1 1 auto; min-height: 0; overflow-y: auto; margin: 0 -8px; padding: 10px 8px; }
-.tiles.hits { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 8px; margin: 0; }
+.tiles.hits { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin: 0; }
 .hits .tile { width: auto; position: relative; }
 .hits .tile .pct { position: absolute; right: 4px; top: 4px; border-radius: 9px; padding: 0 6px; font-size: 11px; font-weight: 600; background: rgba(0, 0, 0, .72); color: #fff; }
 .hits .tile .l { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hits .tile .ok { color: var(--ok); font-weight: 600; }
+/* schmale Kartenansicht (Laptop): Kopf über die ganze Breite, Felder untereinander mit Namen links, kleinere Kacheln */
+@container (max-width: 560px) {
+  .top { grid-template-areas: "head head" "pics info"; }
+  .cardhead { margin-bottom: 8px; }
+  .info .fields { flex-direction: column; gap: 4px; }
+  .info .fields label { flex-direction: row; align-items: center; gap: 6px; }
+  .info .fields label span { flex: none; width: 54px; }
+  .hitshead .hint { display: none; }
+  .tiles.hits { grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)); }
+}
+@container (max-width: 440px) { .pic { width: 84px; } }
 .fields { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
 .fields label { display: flex; flex-direction: column; gap: 2px; color: var(--mut); font-size: 12px; }
 .tiles { display: flex; gap: 10px; flex-wrap: wrap; margin: 8px 0; }
@@ -554,11 +568,12 @@ function renderPage() {
     S.card + ',' + c + ')"></div>').join('') : '';
   // Foto, Raster und gewählte Karte nebeneinander: Foto und Raster so groß, dass sie ganz ins Fenster passen (Höhe)
   const wh = p.breite && p.hoehe ? p.breite / p.hoehe : 3 / 4;
-  // Seite neu aufnehmen und verwerfen unten links am Foto, Übernehmen schwebt unten rechts (#80); Rechteck löschen: Entf oder Rücktaste
+  // Seite neu aufnehmen und verwerfen schweben unten links, Übernehmen unten rechts (#80); Rechteck löschen: Entf oder Rücktaste
   const photo = '<div class="photocol" style="width:min(30vw, calc((100vh - 190px) * ' + wh.toFixed(4) + '))"><div class="photo' + (ed ? ' edit' : '') + '"><img src="/bild/' +
     encodeURIComponent(p.id) + '?v=' + (p.foto || 0) + '" alt="Foto der Seite" style="aspect-ratio:' + wh.toFixed(4) + '"><svg id="photoSvg" viewBox="0 0 1 1" preserveAspectRatio="none" ' +
-    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + (ed ? '<div class="acts"><button class="icon over" title="Seite neu aufnehmen" onclick="askPhone(null)">' +
-    KAMERA + '</button><button class="icon over" title="Seite verwerfen" onclick="discard()">' + MUELL + '</button></div>' : '') + '</div></div>';
+    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + '</div></div>';
+  const acts = ed ? '<div class="pageacts"><button title="Seite neu aufnehmen" onclick="askPhone(null)">' + KAMERA + '</button><button title="Seite verwerfen" onclick="discard()">' +
+    MUELL + '</button></div>' : '';
   const fab = ed ? '<button class="main fab" onclick="accept()">' + (update ? 'Geprüft' : (p.status === 'fehler' && p.karten.length ? 'Nochmal ins Sheet' : 'Übernehmen')) +
     ' <kbd>Enter</kbd></button>' : '';
   let grid = '<div class="grid" style="grid-template-columns:repeat(' + cols + ',1fr);width:min(27vw, calc((100vh - 190px) / ' +
@@ -579,7 +594,7 @@ function renderPage() {
   for (let c = 0; c < cols * rows; c++) grid += slot[c] == null ? '<div class="cell empty"' + drop(c) + '></div>' : cell(slot[c], c);
   grid += '</div>';
   $('view').innerHTML = notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
-    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>' + fab;
+    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>' + acts + fab;
   renderCard();
 }
 
@@ -609,8 +624,8 @@ function renderCard() {
   const pics = '<div class="pics"><div class="pic zoom" title="Foto"><img src="data:image/jpeg;base64,' + k.bild + '" alt="Foto der Karte">' +
     (ed ? '<button class="icon over" title="Nahaufnahme am Handy" onclick="askPhone(' + i + ')">' + KAMERA + '</button>' : '') + '</div>' +
     '<div class="pic zoom" title="Erkannt">' + cardImg(g, k.sprache, 'high') + '</div></div>';
-  const sel = (name, key, list, v) => '<label>' + name + '<select onchange="change({' + key + ':this.value})">' + options(list, v) + '</select></label>';
-  const info = '<div class="info">' + head + (g ? '<div>' + setSym(g) + ' ' + esc(numText(g)) + (g.score != null ? ' · Ähnlichkeit ' + Math.round(g.score * 100) + ' %' :
+  const sel = (name, key, list, v) => '<label><span>' + name + '</span><select onchange="change({' + key + ':this.value})">' + options(list, v) + '</select></label>';
+  const info = '<div class="info">' + (g ? '<div>' + setSym(g) + ' ' + esc(numText(g)) + (g.score != null ? ' · <span class="nw">Ähnlichkeit ' + Math.round(g.score * 100) + ' %</span>' :
     ' · selbst gewählt') + '</div>' : '') + '<div class="hint" title="' + esc(k.nummer || '') + '">Gelesen: ' + esc(k.nummerEingabe || readNum(k.nummer) || '–') +
     (g && g.numberMatch ? ' (passt)' : '') + '</div>' + (k.nah ? '<div class="hint">aus der Nahaufnahme</div>' : '') +
     (k.nahLaeuft ? '<div class="hint">Nahaufnahme wird erkannt …</div>' : '') + exemplarHtml(k, ed) +
@@ -627,11 +642,11 @@ function renderCard() {
     title = '<b data-focus="treffer" tabindex="-1">Andere Treffer</b><span class="hint">(Taste 1 bis ' + Math.min(9, k.kandidaten.length) + ')</span>';
     if (ed) hits = hitsHtml(k.kandidaten.map((c, n) => ({ c: c, lang: k.sprache, key: n + 1, sel: !k.eigene && k.wahl === n })), (n) => 'change({wahl:' + n + '})');
   }
-  box.innerHTML = '<div class="panel card"><div class="top">' + pics + info + '</div>' + (ed ? '<div class="hitshead">' + title + find + '</div>' +
+  box.innerHTML = '<div class="panel card"><div class="top">' + head + pics + info + '</div>' + (ed ? '<div class="hitshead">' + title + find + '</div>' +
     '<div class="hitsbox">' + hits + '</div>' : '') + '</div>';
 }
 
-/** Treffer oder Suchergebnisse als Kacheln, 6 je Reihe. Fährt die Maus drüber, wird die Karte größer. */
+/** Treffer oder Suchergebnisse als Kacheln, je Reihe so viele, wie mit knapp 100 px Breite passen (schmale Kartenansicht: 84 px). Fährt die Maus drüber, wird die Karte größer. */
 function hitsHtml(list, click) {
   return '<div class="tiles hits">' + list.map((h, n) => '<div class="tile zoom' + (h.sel ? ' sel' : '') + '" onclick="' + click(n) + '">' + cardImg(h.c, h.lang) +
     (h.c.score != null ? '<span class="pct" title="Ähnlichkeit zum Foto">' + Math.round(h.c.score * 100) + ' %</span>' : '') +
