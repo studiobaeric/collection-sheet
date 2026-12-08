@@ -155,6 +155,7 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
     <button onclick="leaveCam()" aria-label="Zurück">‹</button>
     <div class="title" id="camTitle"></div>
     <span id="res" title="Auflösung der Fotos"></span>
+    <button id="camBtn" onclick="nextCam()" aria-label="Kamera wechseln" title="Kamera wechseln" style="display:none"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><path d="M8.5 12.5a3.5 3.5 0 0 1 6.3-2.1"/><path d="M15.5 13.5a3.5 3.5 0 0 1-6.3 2.1"/><polyline points="15 8 15 10.6 12.4 10.6"/><polyline points="9 18 9 15.4 11.6 15.4"/></svg></button>
     <button onclick="finishRun()">Fertig</button>
   </div>
   <div id="msg"></div>
@@ -216,7 +217,9 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const MIN_SIDE = 1920;       // darunter liest der Scanner kleine Nummern schlecht (#70: rot anzeigen)
 const HOLD_MS = 1000;        // so lange muss das Bild ruhig sein, bevor der Scanner selbst auslöst
 const CHECK_MS = 2000;       // so lange zeigt die Seite das Foto mit den gefundenen Karten
-const VIDEO = { facingMode: { ideal: 'environment' }, width: { ideal: 4096 }, height: { ideal: 3072 } };
+const RES = { width: { ideal: 4096 }, height: { ideal: 3072 } };
+const VIDEO = Object.assign({ facingMode: { ideal: 'environment' } }, RES);
+const CAM_KEY = 'kartenscanner-kamera';  // am Handy gewählte Rückkamera (#79)
 
 const st = { view: 'start', info: null, lauf: null, status: null, auto: true, target: null, thumbs: {}, stream: null,
   busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [] };
@@ -356,20 +359,21 @@ async function startCam() {
     return noLive('Die Live-Kamera geht auf dieser Seite nicht, solange das Handy dem PC nicht vertraut. Fotografiere mit der Kamera-App, oder installiere das Zertifikat (Start > Warnung abschalten).');
   }
   try {
-    st.stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: VIDEO });
+    st.stream = await openCam();
   } catch (e) {
     return noLive('Kein Zugriff auf die Kamera (' + e.name + '). Erlaube die Kamera für diese Seite, oder fotografiere mit der Kamera-App.');
   }
   if (st.view !== 'cam') return stopCam();
   $('nolive').style.display = 'none';
+  $('camBtn').style.display = st.cams.length > 1 ? '' : 'none';
   const v = $('video');
   v.srcObject = st.stream;
   try { await v.play(); } catch (e) { /* startet beim ersten Tippen */ }
   paintLoop();
   st.track = st.stream.getVideoTracks()[0];
-  try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. VIDEO mit, sonst gilt die Auflösung nicht mehr
+  try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. RES mit, sonst gilt die Auflösung nicht mehr
     const fm = st.track.getCapabilities ? st.track.getCapabilities().focusMode : null;
-    if (fm && fm.includes('continuous')) await st.track.applyConstraints(Object.assign({ advanced: [{ focusMode: 'continuous' }] }, VIDEO));
+    if (fm && fm.includes('continuous')) await st.track.applyConstraints(Object.assign({ advanced: [{ focusMode: 'continuous' }] }, RES));
   } catch (e) { /* dann eben der Fokus, den die Kamera von sich aus hat */ }
   st.ic = window.ImageCapture ? new ImageCapture(st.track) : null;
   showRes(null);
@@ -383,6 +387,48 @@ async function startCam() {
   live.since = 0;
   live.armed = true;
   previewLoop();
+}
+
+/** Rückkamera öffnen: die am Handy gewählte, sonst die Hauptkamera. Fragt man nur nach Rückkamera und hoher Auflösung,
+ *  nimmt Chrome bei mehreren Rückkameras gern die Weitwinkelkamera (#79). */
+async function openCam() {
+  const open = (id) => navigator.mediaDevices.getUserMedia({ audio: false, video: id ? Object.assign({ deviceId: { exact: id } }, RES) : VIDEO });
+  const saved = localStorage.getItem(CAM_KEY);
+  let s = saved ? await open(saved).catch(() => localStorage.removeItem(CAM_KEY)) : null;
+  if (s) { st.cams = await backCams(); return s; }
+  s = await open(null);  // erst nach der Erlaubnis nennt das Handy die Kameras beim Namen
+  st.cams = await backCams();
+  const main = st.cams[0];
+  if (!main || main.deviceId === s.getVideoTracks()[0].getSettings().deviceId) return s;
+  s.getTracks().forEach((t) => t.stop());
+  return open(main.deviceId).catch(() => open(null));
+}
+
+/** Rückkameras, die Hauptkamera zuerst: Android nennt sie „camera2 0, facing back“, das iPhone „Back Camera“ bzw. „Rückkamera“,
+ *  die anderen haben Ultra, Weitwinkel, Tele, Dual oder Triple im Namen. Ohne Namen keine Liste: dann bleibt die Kamera, wie sie ist. */
+async function backCams() {
+  let all;
+  try { all = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); } catch (e) { return []; }
+  if (all.some((d) => !d.label)) return [];
+  const rank = (d) => {
+    const l = d.label.toLowerCase();
+    return (/ultra/.test(l) ? 300 : /tele|dual|triple|macro|makro|depth|tiefe/.test(l) ? 200 : /wide|weit/.test(l) ? 100 : 0) +
+      Number((/camera2? (\d+)/.exec(l) || [0, 50])[1]);
+  };
+  return all.filter((d) => !/front|user|vorder|selfie/i.test(d.label)).sort((a, b) => rank(a) - rank(b));
+}
+
+/** Knopf oben: die nächste Rückkamera öffnen. Das Handy merkt sich die Wahl. */
+async function nextCam() {
+  const cams = st.cams || [];
+  if (cams.length < 2 || !st.track) return;
+  const next = cams[(cams.findIndex((d) => d.deviceId === st.track.getSettings().deviceId) + 1) % cams.length];
+  localStorage.setItem(CAM_KEY, next.deviceId);
+  st.stream.getTracks().forEach((t) => t.stop());
+  st.stream = null;
+  await startCam();
+  renderStrip();
+  alertMsg('Kamera ' + (cams.indexOf(next) + 1) + ' von ' + cams.length + ': ' + next.label);
 }
 
 function stopCam() {
@@ -448,6 +494,7 @@ tiny.width = 16; tiny.height = 12;
 /** Vorschaubild ans PC schicken, Umrisse zeigen, bei ruhigem Bild selbst auslösen */
 async function previewLoop() {
   clearTimeout(live.timer);
+  const gen = st.gen;  // neuer Kamerastart (paintLoop zählt hoch): diese Schleife endet
   if (!st.stream || st.view !== 'cam') return;
   const v = $('video');
   if (v.videoWidth && !st.checking && !st.shooting && !document.hidden) {
@@ -458,7 +505,7 @@ async function previewLoop() {
       onQuads(res);
     } catch (e) { /* die nächste Vorschau versucht es wieder */ }
   }
-  live.timer = setTimeout(previewLoop, 150);
+  if (gen === st.gen) live.timer = setTimeout(previewLoop, 150);
 }
 
 /** Videobild in eine Fläche, lange Seite höchstens maxSide (0: volle Größe) */
