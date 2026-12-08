@@ -7,6 +7,17 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Oben einen Abschnitt `## [1.2.0]` anlegen, ohne Datum. Das Datum trägt `tools/release.js` beim Release ein.
 - Je Neuerung ein kurzer Stichpunkt (höchstens 70 Zeichen, kein ganzer Satz), aus Sicht der Nutzer, als einfacher Text ohne Markdown (die Tabellen zeigen ihn so, wie er hier steht) und ohne Punkt am Ende. Details gehören in die Anleitung, nicht hierher.
 
+## [1.3.1] – 2026-12-08
+
+- Suche am PC zeigt die Ähnlichkeit zum Foto und sortiert danach
+- Doppelt fotografierte Seiten werden markiert und lassen sich klären
+- Handy nimmt die Hauptkamera statt Weitwinkel, Knopf zum Wechseln
+- Kartenansicht am PC kompakter: zwei Reihen Treffer, Suche darüber
+- Kartenansicht passt auch auf schmalere Bildschirme
+- Rechtecke mit Entf oder Rücktaste löschen
+- Seite neu aufnehmen und verwerfen per Knopf im Seitenfoto
+- Kartenscanner.exe hängt von selbst am GitHub-Release
+
 ## [1.3.0] – 2026-12-08
 
 - Kartenscanner am PC: Handy fotografiert, PC erkennt die Karten
