@@ -80,9 +80,7 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .photo .hd { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; background: #fff; border: 3px solid var(--acc2);
   cursor: crosshair; touch-action: none; }
 .fab { position: fixed; right: 34px; bottom: 24px; z-index: 6; padding: 9px 18px; box-shadow: 0 4px 14px rgba(0, 0, 0, .28); }
-/* Seite neu aufnehmen und verwerfen: unten links unter dem Foto; ohne left bleibt der Block waagrecht an seinem Platz im Fluss, also bündig mit dem Foto */
-.pageacts { position: fixed; bottom: 24px; z-index: 6; display: flex; gap: 8px; }
-.pageacts button { padding: 10px 11px; line-height: 0; box-shadow: 0 4px 14px rgba(0, 0, 0, .18); }
+.photo .acts { position: absolute; right: 8px; bottom: 8px; display: flex; gap: 8px; }
 .photo text { font: bold 0.035px system-ui; fill: #fff; paint-order: stroke; stroke: #000; stroke-width: 0.006px; pointer-events: none; }
 .grid { flex: none; display: grid; gap: 10px; }
 .cell { position: relative; border-radius: 10px; background: #e9ebee; min-height: 120px; border: 3px solid transparent; cursor: pointer; overflow: hidden; }
@@ -568,12 +566,11 @@ function renderPage() {
     S.card + ',' + c + ')"></div>').join('') : '';
   // Foto, Raster und gewählte Karte nebeneinander: Foto und Raster so groß, dass sie ganz ins Fenster passen (Höhe)
   const wh = p.breite && p.hoehe ? p.breite / p.hoehe : 3 / 4;
-  // Seite neu aufnehmen und verwerfen schweben unten links, Übernehmen unten rechts (#80); Rechteck löschen: Entf oder Rücktaste
+  // Seite neu aufnehmen und verwerfen unten rechts im Foto, Übernehmen schwebt unten rechts (#80); Rechteck löschen: Entf oder Rücktaste
   const photo = '<div class="photocol" style="width:min(30vw, calc((100vh - 190px) * ' + wh.toFixed(4) + '))"><div class="photo' + (ed ? ' edit' : '') + '"><img src="/bild/' +
     encodeURIComponent(p.id) + '?v=' + (p.foto || 0) + '" alt="Foto der Seite" style="aspect-ratio:' + wh.toFixed(4) + '"><svg id="photoSvg" viewBox="0 0 1 1" preserveAspectRatio="none" ' +
-    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + '</div></div>';
-  const acts = ed ? '<div class="pageacts"><button title="Seite neu aufnehmen" onclick="askPhone(null)">' + KAMERA + '</button><button title="Seite verwerfen" onclick="discard()">' +
-    MUELL + '</button></div>' : '';
+    'onpointerdown="startDrag(event,null)">' + polys + '</svg>' + handles + (ed ? '<div class="acts"><button class="icon over" title="Seite neu aufnehmen" onclick="askPhone(null)">' +
+    KAMERA + '</button><button class="icon over" title="Seite verwerfen" onclick="discard()">' + MUELL + '</button></div>' : '') + '</div></div>';
   const fab = ed ? '<button class="main fab" onclick="accept()">' + (update ? 'Geprüft' : (p.status === 'fehler' && p.karten.length ? 'Nochmal ins Sheet' : 'Übernehmen')) +
     ' <kbd>Enter</kbd></button>' : '';
   let grid = '<div class="grid" style="grid-template-columns:repeat(' + cols + ',1fr);width:min(27vw, calc((100vh - 190px) / ' +
@@ -594,7 +591,7 @@ function renderPage() {
   for (let c = 0; c < cols * rows; c++) grid += slot[c] == null ? '<div class="cell empty"' + drop(c) + '></div>' : cell(slot[c], c);
   grid += '</div>';
   $('view').innerHTML = notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
-    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>' + acts + fab;
+    '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>' + fab;
   renderCard();
 }
 
