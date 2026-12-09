@@ -13,7 +13,10 @@ Der Kartenscanner verlangt nur das Recht `drive.file`, also Zugriff auf die Date
 
 Unter **APIs und Dienste > OAuth-Zustimmungsbildschirm** (heißt jetzt **Google Auth Platform**):
 
-1. **Branding:** App-Name `Kartenscanner`, deine E-Mail als Support- und Entwickler-Kontakt. Kein Logo hochladen, denn ein Logo braucht eine Prüfung durch Google.
+1. **Branding:** App-Name `Kartenscanner`, deine E-Mail als Support- und Entwickler-Kontakt. Kein Logo hochladen, denn ein Logo braucht eine Prüfung durch Google. Für „In Produktion“ will Google eine Startseite und eine Datenschutzerklärung. Beide liegen in `docs/` und erscheinen über GitHub Pages (Repo **Settings > Pages**: „Deploy from a branch“, Ordner `/docs`):
+   - Startseite: `https://studiobaeric.github.io/collection-sheet/`
+   - Datenschutzerklärung: `https://studiobaeric.github.io/collection-sheet/datenschutz.html`
+   - Autorisierte Domain: `studiobaeric.github.io`
 2. **Zielgruppe:** Nutzertyp **Extern**. Dann **App veröffentlichen**, damit der Status **In Produktion** ist. Im Status **Test** laufen Anmeldungen nach 7 Tagen ab, und nur eingetragene Testnutzer dürfen sich anmelden.
 3. **Datenzugriff:** **Bereiche hinzufügen oder entfernen**, dann `https://www.googleapis.com/auth/drive.file` wählen („Bestimmte Google Drive-Dateien sehen, bearbeiten, erstellen und löschen, die Sie mit dieser App verwenden“) und speichern. Sonst nichts.
 4. **Clients > Client erstellen:** Anwendungstyp **Desktop-App**, Name z. B. `Kartenscanner.exe`. Die Weiterleitung an `http://127.0.0.1:8770/google` muss man bei Desktop-Apps nicht eintragen. **Client-ID** und **Clientschlüssel** kopieren.
