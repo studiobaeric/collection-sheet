@@ -16,7 +16,6 @@ from cryptography import x509
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 from scanner import app, plan, tabelle, vision, web, zert  # noqa: E402
 
-CODE = 'https://script.google.com/macros/s/AKfyc-test_1/exec#k=0123456789abcdef0123'
 
 
 def card(i, name=None, set_id='sv1'):
@@ -38,8 +37,8 @@ class FakeSheet:
         self.rids = set()
         self.calls = []
 
-    def __call__(self, code):  # als connect für den Scanner
-        tabelle.parse(code)
+    def __call__(self, refresh, datei):  # als connect für den Scanner
+        assert refresh and datei
         return self
 
     def call(self, aktion, timeout=120, **d):
@@ -128,7 +127,7 @@ def setup(tmp_path):
     sheet = FakeSheet()
     rec = FakeRecognizer()
     s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
-    s.set_code(CODE)
+    s.set_google('refresh-tok', 'datei-1')
     return s, sheet, rec
 
 
@@ -440,7 +439,7 @@ def test_close_up_never_hangs(tmp_path):
     bleibt die Karte, wie sie war, und „Nahaufnahme wird erkannt …“ verschwindet"""
     sheet, rec = FakeSheet(), FakeRecognizer()
     s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
-    s.set_code(CODE)
+    s.set_google('refresh-tok', 'datei-1')
     lauf = s.new_lauf('lose')['id']
     (p,) = shoot(s, rec, lauf, [1, 2])
     for i in (0, 1):
@@ -614,7 +613,7 @@ def test_blurry_preview_and_photo_are_flagged(setup, monkeypatch):
 def test_restart_continues_recognition_and_sending(tmp_path):
     sheet, rec = FakeSheet(), FakeRecognizer()
     s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
-    s.set_code(CODE)
+    s.set_google('refresh-tok', 'datei-1')
     lauf = s.new_lauf('neu', name='R')['id']
     rec.pages.append([1])
     p = s.photo(lauf, JPEG)['seite']
@@ -634,6 +633,7 @@ def test_restart_continues_recognition_and_sending(tmp_path):
 class Resp:
     def __init__(self, data, status=200):
         self.data, self.status_code = data, status
+        self.text = data if isinstance(data, str) else ''
 
     def json(self):
         if isinstance(self.data, str):
@@ -641,27 +641,127 @@ class Resp:
         return self.data
 
 
-def test_tabelle_code_and_answers():
-    assert tabelle.parse(' ' + CODE + ' ') == (CODE.split('#')[0], CODE.split('=')[1])
-    for bad in ('', 'https://example.com/exec#k=0123456789abcdef', CODE.split('#')[0], CODE[:-10]):
-        with pytest.raises(tabelle.Fehler):
-            tabelle.parse(bad)
-    sent = []
-    t = tabelle.Tabelle(CODE, post=lambda url, json, timeout: sent.append(json) or Resp({'ok': True, 'rows': []}))
-    assert t.call('bestand') == {'ok': True, 'rows': []}
-    assert sent == [{'aktion': 'bestand', 'code': '0123456789abcdef0123'}]
-    t.post = lambda *a, **k: Resp({'ok': False, 'fehler': 'Falscher Code'})
-    with pytest.raises(tabelle.Fehler, match='Falscher Code'):
+class FakeGoogle:
+    """Token-Stelle und Sheets-API im Speicher; answer(Anfrage) beantwortet wie das Sheet (None: noch nicht)"""
+
+    def __init__(self, answer):
+        self.rows, self.answer, self.log = [], answer, []
+
+    def post(self, url, data=None, json=None, params=None, headers=None, timeout=None):
+        self.log.append(('post', url, data or json))
+        if url == tabelle.TOKEN:
+            if data.get('refresh_token') == 'kaputt' or data.get('code') == 'kaputt':
+                return Resp({'error': 'invalid_grant'}, 400)
+            return Resp({'access_token': 'AT', 'expires_in': 3600, 'refresh_token': 'RT'})
+        assert url.endswith('/values/Kartenscanner-Eingang%21A%3AF:append') and headers['Authorization'] == 'Bearer AT'
+        assert params == {'valueInputOption': 'RAW', 'insertDataOption': 'INSERT_ROWS'}
+        self.rows += json['values']
+        return Resp({})
+
+    def get(self, url, params=None, headers=None, timeout=None):
+        self.log.append(('get', url, None))
+        reqs = {}
+        for r in self.rows:
+            if r[1] == 'anfrage':
+                reqs.setdefault(r[0], []).append(r)
+        for rid, parts in reqs.items():
+            if any(r[0] == rid and r[1] == 'antwort' for r in self.rows):
+                continue
+            res = self.answer(__import__('json').loads(''.join(p[5][1:] for p in sorted(parts, key=lambda p: p[2]))))
+            if res is not None:
+                text = __import__('json').dumps(res)
+                self.rows += [[rid, 'antwort', i + 1, 2, 0, '~' + t] for i, t in enumerate([text[:5], text[5:]])]
+        cols = 4 if url.endswith('A%3AD') else 6
+        return Resp({'values': [r[:cols] for r in self.rows]})
+
+
+def test_tabelle_mailbox(monkeypatch):
+    monkeypatch.setenv('KARTENSCANNER_GOOGLE_ID', 'cid')
+    monkeypatch.setenv('KARTENSCANNER_GOOGLE_SECRET', 'sec')
+    monkeypatch.setattr(tabelle, 'STUECK', 10)
+    g = FakeGoogle(lambda req: {'ok': True, 'echo': req})
+    t = tabelle.Tabelle('RT0', 'datei-1', http=g, sleep=lambda x: None)
+    res = t.call('seite', rid='abc', ops=[{'op': 'neu', 'id': 'sv1-1'}])
+    assert res['echo'] == {'rid': 'abc', 'ops': [{'op': 'neu', 'id': 'sv1-1'}], 'aktion': 'seite'}
+    sent = [r for r in g.rows if r[1] == 'anfrage']
+    assert len(sent) > 3 and all(r[5].startswith('~') and r[3] == len(sent) for r in sent)   # in Stücken, immer Text
+    assert sum(1 for x in g.log if x[1] == tabelle.TOKEN) == 1                               # Token wird wiederverwendet
+    t.call('hallo')
+    assert sum(1 for x in g.log if x[1] == tabelle.TOKEN) == 1
+    g.answer = lambda req: {'ok': False, 'fehler': 'Die Sammlung hat sich geändert.'}
+    with pytest.raises(tabelle.Fehler, match='geändert'):
+        t.call('seite')
+    g.answer = lambda req: None                                                             # das Sheet antwortet nie
+    clock = iter(range(0, 10 ** 6, 30))
+    monkeypatch.setattr(tabelle.time, 'time', lambda: next(clock))
+    with pytest.raises(tabelle.Fehler, match='nicht geantwortet'):
         t.call('hallo')
-    t.post = lambda *a, **k: Resp('<html>Anmelden</html>')
-    with pytest.raises(tabelle.Fehler, match='Jeder'):
-        t.call('hallo')
+    assert t.wartend == 0
+    t2 = tabelle.Tabelle('kaputt', 'datei-1', http=g, sleep=lambda x: None)
+    with pytest.raises(tabelle.Fehler, match='neu anmelden'):
+        t2.call('hallo')
+
+
+def test_tabelle_old_sheet_and_no_access(monkeypatch):
+    monkeypatch.setenv('KARTENSCANNER_GOOGLE_ID', 'cid')
+    monkeypatch.setenv('KARTENSCANNER_GOOGLE_SECRET', 'sec')
+    g = FakeGoogle(lambda req: {'ok': True})
+    t = tabelle.Tabelle('RT0', 'datei-1', http=g, sleep=lambda x: None)
+    for status, text, match in ((400, 'Unable to parse range: Kartenscanner-Eingang!A:F', 'Karten erfassen'),
+                                (404, 'not found', 'Andere Tabelle'), (500, 'x', 'HTTP 500')):
+        g.post = lambda url, *a, s=status, x=text, **k: Resp({'access_token': 'AT'}) if url == tabelle.TOKEN else Resp(x, s)
+        t._token = None
+        with pytest.raises(tabelle.Fehler, match=match):
+            t.call('hallo')
 
     def down(*a, **k):
         raise requests.ConnectionError('weg')
-    t.post = down
+    g.post = down
+    t._token = None
     with pytest.raises(tabelle.Fehler, match='nicht erreichbar'):
         t.call('hallo')
+
+
+def test_anmeldung(monkeypatch):
+    monkeypatch.setenv('KARTENSCANNER_GOOGLE_ID', 'cid')
+    monkeypatch.setenv('KARTENSCANNER_GOOGLE_SECRET', 'sec')
+    g = FakeGoogle(None)
+    a = tabelle.Anmeldung('http://127.0.0.1:8770/google', post=g.post)
+    url = a.start()
+    q = {k: v[0] for k, v in __import__('urllib.parse').parse.parse_qs(url.split('?', 1)[1]).items()}
+    assert url.startswith(tabelle.AUTH) and q['scope'] == tabelle.SCOPE and q['trigger_onepick'] == 'true'
+    assert q['mimetypes'] == tabelle.SHEET_MIME and q['code_challenge_method'] == 'S256' and q['prompt'] == 'consent'
+    with pytest.raises(tabelle.Fehler, match='abgelaufen'):
+        a.fertig({'state': 'fremd', 'code': 'c', 'picked_file_ids': 'x'})
+    assert a.fertig({'state': q['state'], 'code': 'c', 'picked_file_ids': 'datei-9'}) == ('RT', 'datei-9')
+    token_call = [x for x in g.log if x[1] == tabelle.TOKEN][-1][2]
+    assert token_call['code_verifier'] and token_call['redirect_uri'] == 'http://127.0.0.1:8770/google'
+    with pytest.raises(tabelle.Fehler, match='abgelaufen'):                    # nur einmal einlösbar
+        a.fertig({'state': q['state'], 'code': 'c', 'picked_file_ids': 'datei-9'})
+    q2 = {k: v[0] for k, v in __import__('urllib.parse').parse.parse_qs(a.start().split('?', 1)[1]).items()}
+    with pytest.raises(tabelle.Fehler, match='Keine Tabelle'):
+        a.fertig({'state': q2['state'], 'code': 'c'})
+    monkeypatch.delenv('KARTENSCANNER_GOOGLE_ID')
+    monkeypatch.setattr(tabelle, 'CLIENT_FILE', '/gibt/es/nicht.json')
+    with pytest.raises(tabelle.Fehler, match='ohne Google-Zugang'):
+        a.start()
+    assert tabelle.entschluesseln(tabelle.verschluesseln('geheim')) == 'geheim'
+
+
+def test_scanner_google_settings(tmp_path, monkeypatch):
+    sheet = FakeSheet()
+    s = app.Scanner(str(tmp_path), recognize=FakeRecognizer(), connect=sheet)
+    assert not s.pc_state()['verbunden']
+    s.set_google('refresh-tok', 'datei-1')
+    assert s.pc_state()['verbunden'] and s.pc_state()['tabelle'] == 'Testsammlung'
+    assert 'refresh-tok' not in json.dumps(s.ab.settings) or os.name != 'nt'
+    s2 = app.Scanner(str(tmp_path), recognize=FakeRecognizer(), connect=sheet)            # Neustart: bleibt angemeldet
+    assert s2.tab is sheet
+    revoked = []
+    monkeypatch.setattr(tabelle, 'abmelden', lambda r: revoked.append(r))
+    s2.abmelden()
+    assert revoked == ['refresh-tok'] and not s2.pc_state()['verbunden'] and 'google' not in s2.ab.settings
+    assert app.Scanner(str(tmp_path), recognize=FakeRecognizer(), connect=sheet).tab is None
 
 
 # ----------------------------------------------------------------------
@@ -783,5 +883,5 @@ def test_pc_page_only_for_this_pc(served):
     rec.pages.append([3])
     status, data = pc(srv, 'POST', '/api/nahUmriss', {'seite': p, 'i': 1, 'quad': [[0, 0], [1, 0], [1, 1], [0, 1]]})
     assert json.loads(data) == {'ok': True, 'i': 1} and s.page_detail(p)['karten'][1]['gewaehlt']['id'] == 'sv1-3'
-    status, data = pc(srv, 'POST', '/api/verbinden', {'code': 'Quatsch'})
-    assert json.loads(data)['ok'] is False and 'Verbindungscode' in json.loads(data)['fehler']
+    status, data = pc(srv, 'GET', '/google?state=fremd&code=x&picked_file_ids=y')
+    assert status == 200 and 'abgelaufen' in data.decode('utf-8')                 # ohne gestartete Anmeldung
