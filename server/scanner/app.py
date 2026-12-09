@@ -754,19 +754,23 @@ class Scanner:
                     'offen': sum(1 for p in pages if p['status'] == 'bereit'), 'wahl': lauf.get('wahl', 'behalten'),
                     'einzeln': lauf.get('einzeln', {}), 'fertig': lauf['fertig']}
 
-    def close(self, lauf_id, wahl='behalten', einzeln=None):
-        """PC: Aktualisierung abschließen (alle Seiten geprüft) -> geht im Hintergrund ins Sheet"""
+    def close(self, lauf_id, wahl='behalten', einzeln=None, fehlend=None):
+        """PC: Aktualisierung abschließen (alle Seiten geprüft) -> geht im Hintergrund ins Sheet. fehlend: die Eintrag-IDs
+        der fehlenden Stücke, wie sie die PC-Seite zeigte (closing); einzeln zählt nach ihrer Stelle in dieser Liste"""
         with self.lock:
             lauf = self._lauf(lauf_id)
             if lauf['art'] != 'aktualisieren':
                 raise Fehler('Nur eine Aktualisierung wird abgeschlossen.')
+            if fehlend is None:  # PC-Seite von vor 1.3.2, noch offen im Browser
+                raise Fehler('Bitte die PC-Seite neu laden (F5) und den Abschluss noch einmal öffnen.')
             binder = self.ab.ordner[lauf['ordner']]
             if any(p['status'] in ('bereit', 'erkennt') for p in self._update_parts(lauf, binder)[1]):
                 raise Fehler('Bitte erst alle Seiten prüfen.')
             if not self.tab:
                 raise Fehler('Bitte zuerst oben den Verbindungscode aus dem Sheet einfügen.')
             lauf.update(status='senden', wahl='entfernen' if wahl == 'entfernen' else 'behalten',
-                        einzeln={str(k): v for k, v in (einzeln or {}).items()}, fehler='', fertig=True)
+                        einzeln={str(k): v for k, v in (einzeln or {}).items()}, fehlend=[str(e) for e in fehlend],
+                        fehler='', fertig=True)
             self.ab.save_laeufe()
             self.anfragen.pop(lauf_id, None)
         self.send.put(('lauf', lauf_id))
@@ -837,6 +841,11 @@ class Scanner:
             binder = self.ab.ordner[lauf['ordner']]
             keep, pages = self._update_parts(lauf, binder)
             ops, _, missing = plan.plan_update(binder['name'], keep, pages, bestand, lauf['zuordnen'])
+            seen = lauf.get('fehlend')  # None: vor 1.3.2 abgeschlossen
+            if missing and seen is not None and missing != seen:
+                # sonst träfe die Wahl einer Karte (nach ihrer Stelle in der Liste) eine andere Karte
+                raise Fehler('Die Sammlung hat sich geändert, seit du den Abschluss geöffnet hast. Bitte „Abschluss …“ '
+                             'neu öffnen und prüfen.')
             ops += plan.missing_ops(missing, lauf['wahl'], lauf.get('einzeln'))
         res = self.tab.call('seite', rid=lauf_id, ops=ops) if ops else {}
         with self.lock:

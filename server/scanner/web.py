@@ -28,6 +28,7 @@ from . import app, tabelle, zert
 PC_PORT = 8770
 PHONE_PORT = 8771
 MAX_BODY = 40 << 20   # ein Foto vom Handy hat selten mehr als 10 MB
+DENIED_BODY = 64 << 10  # so viel liest der Scanner höchstens von einer Anfrage ohne Zugriff
 STATIC = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static')
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8',
          '.svg': 'image/svg+xml', '.png': 'image/png'}
@@ -55,15 +56,18 @@ class Handler(BaseHTTPRequestHandler):
     def _run(self, method):
         url = urlsplit(self.path)
         self.query = {k: v[0] for k, v in parse_qs(url.query).items()}
-        body = b''
         try:
             n = int(self.headers.get('Content-Length') or 0)
+            if not self.allowed(method, url.path):
+                if n > DENIED_BODY:  # ohne Schlüssel liest der Scanner kein Foto: Verbindung zu, der Rumpf bleibt ungelesen
+                    self.close_connection = True
+                else:
+                    self.rfile.read(n)  # klein: lesen, sonst kommt die Antwort nicht an
+                return self._json({'ok': False, 'fehler': 'Kein Zugriff. Bitte den QR-Code am PC neu scannen.'}, 403)
             if n > MAX_BODY:
                 self.close_connection = True
                 return self._send(413, b'Zu gross', 'text/plain')
             body = self.rfile.read(n) if n else b''
-            if not self.allowed(method, url.path):
-                return self._json({'ok': False, 'fehler': 'Kein Zugriff. Bitte den QR-Code am PC neu scannen.'}, 403)
             if method == 'GET':
                 return self.get(url.path)
             name = url.path[5:] if url.path.startswith('/api/') else ''
@@ -210,7 +214,7 @@ def pc_handler(scanner, info):
             'karteLoeschen': lambda d: s.delete_card(d['seite'], d['i']),
             'faecher': lambda d: s.set_slots(d['seite'], d['faecher']),
             'abschluss': lambda d: s.closing(d['lauf']),
-            'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln')),
+            'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln'), d.get('fehlend')),
             'beenden': lambda d: s.close_simple(d['lauf']),
             'verbinden': lambda d: {'tabelle': s.set_code(d.get('code', '')).get('tabelle', '')},
             'neuLaden': neu_laden,

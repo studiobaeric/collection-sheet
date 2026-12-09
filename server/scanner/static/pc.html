@@ -994,7 +994,8 @@ function setOne(n, v) { S.closing.einzeln[String(n)] = v; }
 
 async function closeRun() {
   const c = S.closing;
-  if (!await act(() => api('abschliessen', { lauf: c.lauf, wahl: c.wahl, einzeln: c.einzeln }))) return;
+  // fehlend: die Liste, auf die sich die Wahl je Karte bezieht; hat sich die Sammlung seitdem geändert, bricht der Scanner ab
+  if (!await act(() => api('abschliessen', { lauf: c.lauf, wahl: c.wahl, einzeln: c.einzeln, fehlend: c.fehlend.map((f) => f.eid) }))) return;
   toast('Abschluss geht ins Sheet.');
   S.view = null; S.closing = null; S.sel = null;
   await poll();

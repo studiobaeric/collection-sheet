@@ -142,6 +142,11 @@ def shoot(s, rec, lauf, *pages):
     return out
 
 
+def close(s, lauf, wahl='behalten', einzeln=None):
+    """Abschluss wie die PC-Seite: mit der Liste der fehlenden Stücke, die sie gerade zeigt"""
+    s.close(lauf, wahl, einzeln, [f['eid'] for f in s.closing(lauf)['fehlend']])
+
+
 def new_binder(s, rec, name, *pages, zuordnen=True):
     lauf = s.new_lauf('neu', name=name, ort='Regal', faecher=9, zuordnen=zuordnen)['id']
     ids = shoot(s, rec, lauf, *pages)
@@ -282,12 +287,35 @@ def test_update_single_pages_finds_the_page_and_lists_missing_cards(setup):
     closing = s.closing(up['id'])
     assert [c['karte']['id'] for c in closing['neu']] == ['sv1-7']
     assert [f['id'] for f in closing['fehlend']] == ['sv1-5']
-    s.close(up['id'], 'behalten')
+    close(s, up['id'], 'behalten')
     run_jobs(s)
     assert sheet.count(5, '') == 1 and sheet.count(5, 'B') == 0 and sheet.count(7, 'B') == 1
     binder = s.ab.ordner[s.ab.laeufe[lauf]['ordner']]
     assert binder['seiten'] == [p1, n1]
     assert s.ab.laeufe[up['id']]['status'] == 'abgeschlossen'
+
+
+def test_closing_stops_when_the_collection_changed_meanwhile(setup):
+    """Die Wahl je fehlender Karte zählt nach ihrer Stelle in der Liste: Ändert sich die Sammlung zwischen Anzeige und
+    Versand, träfe sie sonst eine andere Karte (Audit 2026-12-09)"""
+    s, sheet, rec = setup
+    lauf, _ = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6, 8])
+    up = s.new_lauf('aktualisieren', ordner=s.ab.laeufe[lauf]['ordner'], modus='seiten')['id']
+    (n1,) = shoot(s, rec, up, [4, 8, 7])                     # Seite 2: Karten 5 und 6 fehlen, 7 ist neu
+    s.accept(n1)
+    shown = s.closing(up)['fehlend']
+    assert [f['id'] for f in shown] == ['sv1-5', 'sv1-6']
+    with pytest.raises(app.Fehler, match='neu laden'):
+        s.close(up, 'behalten', {'0': 'entfernen'})          # PC-Seite von vor 1.3.2
+    next(r for r in sheet.rows if r['id'] == 'sv1-5')['count'] = 0   # Karte 5 inzwischen in der Tabelle entfernt
+    s.close(up, 'behalten', {'0': 'entfernen'}, [f['eid'] for f in shown])   # Karte 5 entfernen
+    run_jobs(s)
+    assert s.ab.laeufe[up]['status'] == 'offen' and 'geändert' in s.ab.laeufe[up]['fehler']
+    assert sheet.count(6, 'B') == 1 and sheet.count(7) == 0  # nichts geändert, Karte 6 nicht statt Karte 5 entfernt
+    assert [f['id'] for f in s.closing(up)['fehlend']] == ['sv1-6']   # neu geöffnet: der neue Stand
+    close(s, up)
+    run_jobs(s)
+    assert s.ab.laeufe[up]['status'] == 'abgeschlossen' and sheet.count(6, '') == 1 and sheet.count(7, 'B') == 1
 
 
 def test_update_whole_binder_moves_cards_between_pages(setup):
@@ -300,11 +328,11 @@ def test_update_whole_binder_moves_cards_between_pages(setup):
     (n2,) = shoot(s, rec, up['id'], [3, 6, 6])
     s.accept(n1)
     with pytest.raises(app.Fehler):
-        s.close(up['id'])                                    # Seite 2 ist noch nicht geprüft
+        close(s, up['id'])                                   # Seite 2 ist noch nicht geprüft
     s.accept(n2)
     closing = s.closing(up['id'])
     assert [c['karte']['id'] for c in closing['neu']] == ['sv1-6'] and closing['fehlend'] == []
-    s.close(up['id'], 'entfernen')
+    close(s, up['id'], 'entfernen')
     run_jobs(s)
     assert sheet.count(6, 'B') == 2 and sheet.count(4, 'B') == 1
     assert s.ab.ordner[s.ab.laeufe[lauf]['ordner']]['seiten'] == [n1, n2]
@@ -319,7 +347,7 @@ def test_update_whole_binder_removes_what_is_not_photographed(setup):
     closing = s.closing(up['id'])
     missing = [f['id'] for f in closing['fehlend']]
     assert missing == ['sv1-3', 'sv1-4']
-    s.close(up['id'], 'behalten', {str(missing.index('sv1-4')): 'entfernen'})
+    close(s, up['id'], 'behalten', {str(missing.index('sv1-4')): 'entfernen'})
     run_jobs(s)
     assert sheet.count(3, '') == 1 and sheet.count(4) == 0
 
@@ -334,7 +362,7 @@ def test_binder_only_in_the_sheet_can_be_updated(setup):
     assert up['modus'] == 'ganz'                             # ohne gespeicherte Seiten nur der ganze Ordner
     (n1,) = shoot(s, rec, up['id'], [1, 3])
     s.accept(n1)
-    s.close(up['id'])
+    close(s, up['id'])
     run_jobs(s)
     assert sheet.count(2, '') == 1 and sheet.count(3, 'Vom alten PC') == 1
     assert s.start_info()['nurSheet'] == []
@@ -636,6 +664,11 @@ def test_phone_page_needs_the_key_and_a_valid_certificate(served, tmp_path):
     assert status == 200 and b'<html' in html
     assert phone(srv, tmp_path, 'POST', '/api/start', b'{}')[0] == 403
     assert phone(srv, tmp_path, 'POST', '/api/start', b'{}', key='falsch')[0] == 403
+    try:  # ohne Schlüssel liest der Scanner kein Foto (sonst wartete er hier auf 30 MB): 403, oder die Verbindung ist zu
+        status = phone(srv, tmp_path, 'POST', '/api/foto?lauf=x', b'abc', headers={'Content-Length': str(30 << 20)})[0]
+    except (ConnectionError, ssl.SSLError):
+        status = 403
+    assert status == 403
     status, data = phone(srv, tmp_path, 'POST', '/api/start', b'{}', key=key)
     assert status == 200 and json.loads(data)['verbunden'] is True
     status, data = phone(srv, tmp_path, 'POST', '/api/lauf', json.dumps({'art': 'neu', 'name': 'W'}).encode(), key=key)
