@@ -7,6 +7,16 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Oben einen Abschnitt `## [1.2.0]` anlegen, ohne Datum. Das Datum trägt `tools/release.js` beim Release ein.
 - Je Neuerung ein kurzer Stichpunkt (höchstens 70 Zeichen, kein ganzer Satz), aus Sicht der Nutzer, als einfacher Text ohne Markdown (die Tabellen zeigen ihn so, wie er hier steht) und ohne Punkt am Ende. Details gehören in die Anleitung, nicht hierher.
 
+## [1.3.2] – 2026-12-09
+
+- Suche am PC zeigt auch bei vielen Treffern die ähnlichsten Karten
+- Mehr anzeigen holt am PC die nächsten Suchergebnisse
+- Ecken einer Nahaufnahme am PC nachträglich anpassen
+- Ordner-Abschluss stoppt, wenn sich die Sammlung inzwischen änderte
+- Kartenscanner weist Anfragen ohne Schlüssel sofort ab
+- Funktion apiPruefen und Blatt API-Check entfernt
+- Ungenutzten Code aufgeräumt
+
 ## [1.3.1] – 2026-12-08
 
 - Suche am PC zeigt die Ähnlichkeit zum Foto und sortiert danach
