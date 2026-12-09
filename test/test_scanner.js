@@ -1,9 +1,9 @@
 'use strict';
 /**
- * Kartenscanner am PC (#70), Seite des Sheets: Verbinden im Menü (Dialog, Test, Verbindungscode), die Anfragen des PCs
- * über doPost (hallo, bestand, seite, suche, uebersetzen) und die Spalte „Ordner“: Exemplare werden nur innerhalb
- * desselben Ordners zusammengelegt (Hinzufügen, Bearbeiten, Reparatur). Dazu der Schutz der Web-App, sobald eine
- * Bereitstellung auf Zugriff „Jeder“ steht.
+ * Kartenscanner am PC (#70, #81), Seite des Sheets: Der PC legt Anfragen als Zeilen ins Blatt Kartenscanner-Eingang
+ * (wie per Sheets-API), onChange bzw. der 5-Minuten-Auslöser beantwortet sie (hallo, bestand, seite, suche, uebersetzen).
+ * Dazu die Spalte „Ordner“: Exemplare werden nur innerhalb desselben Ordners zusammengelegt (Hinzufügen, Bearbeiten,
+ * Reparatur).
  * Start: node test_scanner.js
  */
 const H = require('./harness2');
@@ -11,73 +11,67 @@ const t = H.runner('test_scanner');
 const ok = t.ok, eq = t.eq;
 const J = x => JSON.stringify(x);
 
-const URL = 'https://script.google.com/macros/s/AKfycbTEST_scanner-1/exec';
-
 function setup() {
   const env = H.createEnv({});
   env.ctx.setupAll_();
-  // die Bereitstellung für den Kartenscanner: ein POST an ihre Adresse läuft durch doPost
-  env.http = (url, opt) => {
-    if (url !== URL) return undefined;
-    if (env.deployHtml) return { code: 200, body: '<html>Anmelden</html>', type: 'text/html' };
-    return { code: 200, body: env.ctx.doPost({ postData: { contents: opt.payload } }).getContent(), type: 'application/json' };
-  };
   return env;
 }
 
-/** Anfrage wie der PC -> Antwort als Objekt */
-const post = (env, body) => {
-  const out = env.ctx.doPost({ postData: { contents: typeof body === 'string' ? body : J(body) } });
-  return JSON.parse(out.getContent());
+let nr = 0;
+/** Anfrage wie der PC: Zeilen in den Eingang (chunk: Stücklänge), onChange, Antwort aus den Zeilen -> Objekt */
+const post = (env, body, chunk) => {
+  const sh = env.ss.getSheetByName('Kartenscanner-Eingang');
+  const id = 'r' + (++nr);
+  const text = typeof body === 'string' ? body : J(body);
+  const n = chunk ? Math.ceil(text.length / chunk) : 1;
+  for (let i = 0; i < n; i++) sh.appendRow([id, 'anfrage', i + 1, n, Date.now(), '~' + (chunk ? text.slice(i * chunk, (i + 1) * chunk) : text)]);
+  env.ctx.beiStrukturAenderung({ changeType: 'EDIT' });
+  const rows = sh.getDataRange().getValues().filter(r => r[0] === id);
+  if (rows.some(r => r[1] !== 'antwort')) throw new Error('Anfrage nicht beantwortet');
+  return JSON.parse(rows.sort((x, y) => x[2] - y[2]).map(r => String(r[5]).slice(1)).join(''));
 };
 const rowsOf = (env, id) => env.data().filter(r => r.id === id).map(r => [r.variant, r.cond, r.extras.Ordner || '', r.count]);
 
-t.section('Verbinden im Menü');
+t.section('Eingang und Auslöser');
 const env = setup();
 const c = env.ctx;
-ok('ohne Verbindung: abgelehnt', /Verbindungscode passt nicht/.test(post(env, { code: '', aktion: 'hallo' }).fehler));
+const inbox = env.ss.getSheetByName('Kartenscanner-Eingang');
+ok('Blatt Kartenscanner-Eingang angelegt und versteckt', inbox && inbox.isSheetHidden() && inbox.getRange(1, 1, 1, 6).getValues()[0].join() === 'ID,Art,Teil,Teile,Zeit,Text');
+ok('Auslöser: onChange und alle 5 Minuten', ['beiStrukturAenderung', 'kartenscannerEingang'].every(f => env.triggers.some(x => x.fn === f)), env.triggers.map(x => x.fn));
 c.onOpen();
-ok('Menüpunkt Kartenscanner verbinden', env.ui.menus[0].items.some(x => x[1] === 'kartenscannerVerbinden'), env.ui.menus[0].items);
-c.kartenscannerVerbinden();
-const dlg = env.ui.dialogs[env.ui.dialogs.length - 1];
-ok('Dialog mit Anleitung', dlg && dlg.t === 'Kartenscanner verbinden' && /Zugriff: <b>Jeder<\/b>/.test(dlg.h.getContent()) &&
-  /scannerVerbinden/.test(dlg.h.getContent()), dlg && dlg.t);
-eq('noch nichts gespeichert', env.uiCall('scannerVerbinden', null, false), { url: '', code: '' });
-const bad = env.uiCall('scannerVerbinden', 'https://example.com/exec', false);
-ok('keine Web-App-URL: Hinweis, nichts gespeichert', /keine Web-App-URL/.test(bad.text) && !bad.ok && !env.props.KARTENSCANNER, bad);
-env.deployHtml = true;
-const html = env.uiCall('scannerVerbinden', URL, false);
-ok('Bereitstellung nicht auf „Jeder“: Test erklärt das, Code steht trotzdem da', !html.ok && /Zugriff „Jeder“/.test(html.text) && html.code.indexOf(URL + '#k=') === 0, html);
-env.deployHtml = false;
-const res = env.uiCall('scannerVerbinden', ' ' + URL + ' ', false);
-const key = res.code.split('#k=')[1];
-ok('gespeichert und getestet wie vom PC', res.ok && /Test bestanden/.test(res.text) && res.url === URL && /^[0-9a-f]{64}$/.test(key) &&
-  env.httpLog.some(x => x.url === URL && x.method === 'post' && JSON.parse(x.payload).aktion === 'hallo'), res);
-ok('Geheimnis in den Skript-Eigenschaften, nicht im Blatt Einstellungen', JSON.parse(env.props.KARTENSCANNER).k === key &&
-  !J(env.values('Tool-Einstellungen')).includes(key));
-eq('Stand im Dialog', env.uiCall('scannerVerbinden', null, false).code, URL + '#k=' + key);
-eq('erneut speichern behält den Code', env.uiCall('scannerVerbinden', URL, false).code, URL + '#k=' + key);
+ok('kein Menüpunkt Kartenscanner verbinden mehr', !env.ui.menus[0].items.some(x => /Kartenscanner/.test(x[0])), env.ui.menus[0].items);
+ok('kein doPost mehr', typeof c.doPost === 'undefined');
+const lang = post(env, { aktion: 'hallo', pad: 'x'.repeat(250) }, 100);
+ok('Anfrage in drei Stücken', lang.ok && lang.tabelle === 'Pokémon-Sammlung', lang);
+const sh0 = inbox.getLastRow();
+inbox.appendRow(['rTeil', 'anfrage', 1, 2, Date.now(), '~{"aktion":']);
+c.kartenscannerEingang();
+ok('unvollständige Anfrage wartet', inbox.getDataRange().getValues().filter(r => r[0] === 'rTeil').length === 1 && inbox.getLastRow() === sh0 + 1);
+inbox.appendRow(['rAlt', 'antwort', 1, 1, Date.now() - 20 * 60 * 1000, '~{}']);
+inbox.getRange(sh0 + 1, 5).setValue(Date.now() - 2 * 60 * 60 * 1000);
+c.kartenscannerEingang();
+const ids = inbox.getDataRange().getValues().slice(1).map(r => r[0]);
+ok('Altes weggeräumt: Antwort nach 15 Min., Anfrage nach 1 Std.', !ids.includes('rAlt') && !ids.includes('rTeil'), ids);
 
 t.section('Anfragen des PCs');
-const hallo = post(env, { code: key, aktion: 'hallo' });
+const hallo = post(env, { aktion: 'hallo' });
 ok('hallo: Tabelle und Version', hallo.ok && hallo.tabelle === 'Pokémon-Sammlung' && hallo.version === env.run('TOOL_VERSION'), hallo);
-ok('falscher Code: abgelehnt', post(env, { code: key + 'x', aktion: 'hallo' }).ok === false);
 ok('unlesbar: abgelehnt', /Unlesbare Anfrage/.test(post(env, 'kein json').fehler));
-ok('unbekannte Aktion', /Unbekannte Anfrage/.test(post(env, { code: key, aktion: 'gibtsnicht' }).fehler));
-const suche = post(env, { code: key, aktion: 'suche' });
+ok('unbekannte Aktion', /Unbekannte Anfrage/.test(post(env, { aktion: 'gibtsnicht' }).fehler));
+const suche = post(env, { aktion: 'suche' });
 ok('suche: Quelltext der Browsersuche', suche.ok && /^\(function \(\) \{/.test(suche.quelltext) && /searchFlow_/.test(suche.quelltext));
-ok('uebersetzen: Antwort', post(env, { code: key, aktion: 'uebersetzen', name: 'Glurak' }).ok === true);
+ok('uebersetzen: Antwort', post(env, { aktion: 'uebersetzen', name: 'Glurak' }).ok === true);
 
 env.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'base', qty: 2 });
 env.uiCall('addCard', { id: 'base1-4', lang: 'de', variant: 'base', qty: 1 });
 env.uiCall('addFreeCard', { name: 'Eigenbau', setName: 'Privat', number: '1' });
-let best = post(env, { code: key, aktion: 'bestand' });
+let best = post(env, { aktion: 'bestand' });
 const e25 = best.rows.find(r => r.id === 'swsh3-025');
 ok('bestand: nur Karten von tcgdex, mit Anzahl und ohne Ordner', best.ok && best.rows.length === 2 && e25.count === 2 && e25.ordner === '' &&
   e25.lang === 'DE' && e25.variant === 'normal' && e25.name === 'Glurak' && e25.img !== '', best.rows);
 
 t.section('Seite übernehmen');
-const seite = (rid, ops) => post(env, { code: key, aktion: 'seite', rid, ops });
+const seite = (rid, ops) => post(env, { aktion: 'seite', rid, ops });
 let r1 = seite('p1', [{ op: 'zuordnen', eid: e25.eid, ordner: 'Rot' }]);
 ok('zuordnen: ein Stück abgeteilt, Spalte Ordner angelegt', r1.ok && J(rowsOf(env, 'swsh3-025')) === J([['normal', '', '', 1], ['normal', '', 'Rot', 1]]) &&
   /1 vorhandene zugeordnet/.test(r1.meldung), [r1, rowsOf(env, 'swsh3-025')]);
@@ -110,7 +104,7 @@ t.section('Abschluss einer Aktualisierung');
 const r4 = seite('lauf1', [{ op: 'ohneOrdner', eid: rot.eid }, { op: 'entfernen', eid: d7.eid }]);
 ok('ohneOrdner und entfernen', r4.ok && J(rowsOf(env, 'swsh3-025').filter(x => x[0] === 'normal')) === J([['normal', '', 'Rot', 1], ['normal', '', '', 1]]) &&
   env.data().find(r => r.id === 'old9-007').count === 0 && /1 jetzt ohne Ordner, 1 entfernt/.test(r4.meldung), [r4.meldung, rowsOf(env, 'swsh3-025')]);
-best = post(env, { code: key, aktion: 'bestand' });
+best = post(env, { aktion: 'bestand' });
 ok('Stück mit 0 fehlt im Bestand', !best.rows.some(r => r.id === 'old9-007'));
 
 t.section('Alles oder nichts');
@@ -170,25 +164,8 @@ ok('Reparatur: anderer Ordner bleibt eigene Zeile', rowsOf(env, 'base1-4').filte
 copyRow('');
 ok('Reparatur: gleicher Ordner wird eingerechnet', rowsOf(env, 'base1-4').filter(x => x[1] === '').map(x => x[2] + x[3]).sort().join() === '3,Grün1', rowsOf(env, 'base1-4'));
 
-t.section('Web-App und Code');
-env.activeUser = ''; env.effectiveUser = 'ich@example.org';
-let page = c.doGet();
-ok('verbunden: ohne erkannten Besitzer keine Seite', typeof page.getContent === 'function' && /Kartenscanner/.test(page.getContent()) && !page.template, page.getContent());
-env.activeUser = 'fremd@example.org';
-ok('verbunden: anderes Konto keine Seite', !c.doGet().template);
-env.activeUser = 'ich@example.org';
-page = c.doGet();
-ok('verbunden: Besitzer (oder „Nutzer, der zugreift“) bekommt die Seite', page.template && page.template.mode === 'web', page.getContent && page.getContent().slice(0, 80));
-const res2 = env.uiCall('scannerVerbinden', URL, true);
-const key2 = res2.code.split('#k=')[1];
-ok('neuer Code: alter gilt nicht mehr', res2.ok && key2 !== key && post(env, { code: key, aktion: 'hallo' }).ok === false &&
-  post(env, { code: key2, aktion: 'hallo' }).ok === true);
-const conn = JSON.parse(env.props.KARTENSCANNER);
-env.props.KARTENSCANNER = J(Object.assign({}, conn, { ss: 'ANDERE' }));
-ok('kopierte Tabelle: Verbindung gilt nicht, Web-App wieder ohne Schutz', post(env, { code: key2, aktion: 'hallo' }).ok === false &&
-  (env.activeUser = '', c.doGet().template));
-env.props.KARTENSCANNER = J(conn);
+t.section('Stillgelegte Tabelle');
 c.settingsSetMany_({ TAKEN_OVER_BY: 'https://docs.google.com/spreadsheets/d/NEU/edit', TAKEN_OVER_AT: '07.12.2026 10:00' });
-ok('übernommene Tabelle: Hinweis auf die neue', /übernommen.*neuen Verbindungscode/.test(post(env, { code: key2, aktion: 'hallo' }).fehler));
+ok('übernommene Tabelle: Hinweis auf die neue', /übernommen.*Andere Tabelle wählen/.test(post(env, { aktion: 'hallo' }).fehler));
 
 t.done();

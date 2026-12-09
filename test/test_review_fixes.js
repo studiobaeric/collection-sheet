@@ -135,9 +135,9 @@ safe(() => {
   const env = C.mkEnv();
   const c = env.ctx;
   const trig = () => env.triggers.map((x) => x.fn).sort();
-  t.eq('GAS-1: Einrichtung legt den Trigger bei Änderung an', trig(), ['beiStrukturAenderung', 'naechtlicherPreislauf']);
+  t.eq('GAS-1: Einrichtung legt den Trigger bei Änderung an', trig(), ['beiStrukturAenderung', 'kartenscannerEingang', 'naechtlicherPreislauf']);
   c.setupAll_();
-  t.eq('GAS-1: zweite Einrichtung legt ihn nicht doppelt an', trig(), ['beiStrukturAenderung', 'naechtlicherPreislauf']);
+  t.eq('GAS-1: zweite Einrichtung legt ihn nicht doppelt an', trig(), ['beiStrukturAenderung', 'kartenscannerEingang', 'naechtlicherPreislauf']);
   C.handRow(env, C.GLURAK, 2);
   C.handRow(env, C.BASE, 1);
   t.eq('GAS-1: vorher zwei Gruppen', env.groups().length, 2);
