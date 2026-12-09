@@ -12,6 +12,7 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Suche am PC zeigt auch bei vielen Treffern die ähnlichsten Karten
 - Mehr anzeigen holt am PC die nächsten Suchergebnisse
 - Ecken einer Nahaufnahme am PC nachträglich anpassen
+- Nahaufnahme hängt nach einem Neustart nicht mehr fest
 - Ordner-Abschluss stoppt, wenn sich die Sammlung inzwischen änderte
 - Kartenscanner weist Anfragen ohne Schlüssel sofort ab
 - Funktion apiPruefen und Blatt API-Check entfernt

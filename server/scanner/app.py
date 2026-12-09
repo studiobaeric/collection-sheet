@@ -116,6 +116,10 @@ class Scanner:
                 self.todo.put(('seite', p['id']))
             elif p['status'] == 'senden':
                 self.send.put(('seite', p['id']))
+            if p['status'] != 'verworfen':
+                for i, c in enumerate(p.get('karten') or []):
+                    if c.get('nahLaeuft'):  # sonst hinge „Nahaufnahme wird erkannt …“ für immer
+                        self.todo.put(('nah', p['id'], i))
         for lauf in self.ab.laeufe.values():
             if lauf.get('status') == 'senden':
                 self.send.put(('lauf', lauf['id']))
@@ -428,6 +432,9 @@ class Scanner:
                 if page and kind == 'seite':
                     page.update(status='fehler', fehler=str(e))
                     self.ab.save_seite(page)
+                elif page and slot < len(page['karten']):  # Nahaufnahme: die Karte bleibt, wie sie war
+                    page['karten'][slot].pop('nahLaeuft', None)
+                    self.ab.save_seite(page)
             return
         with self.lock:
             page = self.ab.seiten.get(page_id)
@@ -440,7 +447,7 @@ class Scanner:
                 cv2.imwrite(self.ab.foto(page_id), shrink(img, PHOTO_MAX), [cv2.IMWRITE_JPEG_QUALITY, 85])
                 page.update(status='bereit', fehler='', foto=page.get('foto', 0) + 1)
                 self._match(page)
-            elif res and slot < len(page['karten']):
+            elif res and slot < len(page['karten']) and page['status'] in ('bereit', 'geprueft', 'fehler'):
                 big = max(res, key=lambda r: cv2.contourArea(np.float32(r['quad'])))
                 old = page['karten'][slot]
                 new = card_of(big, old.get('sprache') or 'DE')
@@ -453,7 +460,7 @@ class Scanner:
                     new['fach'] = old['fach']
                 page['karten'][slot] = new
                 page['aenderung'] = page.get('aenderung', 0) + 1
-            else:
+            elif slot < len(page['karten']):  # nichts erkannt oder die Seite ist schon im Sheet: die Karte bleibt
                 page['karten'][slot].pop('nahLaeuft', None)
             self.ab.save_seite(page)
         try:

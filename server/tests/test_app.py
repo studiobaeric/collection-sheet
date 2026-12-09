@@ -435,6 +435,33 @@ def test_close_up_keeps_its_photo_and_its_corners_can_be_moved(setup):
     assert not os.path.exists(s.ab.foto(p, k5['nahFoto']))
 
 
+def test_close_up_never_hangs(tmp_path):
+    """Nach einem Neustart geht die Nahaufnahme weiter; fehlt ihr Foto oder ist die Seite schon im Sheet,
+    bleibt die Karte, wie sie war, und „Nahaufnahme wird erkannt …“ verschwindet"""
+    sheet, rec = FakeSheet(), FakeRecognizer()
+    s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
+    s.set_code(CODE)
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    for i in (0, 1):
+        s.photo(lauf, JPEG, seite=p, nah=i, anfrage=s.ask_phone(p, i)['id'])
+    os.remove(s.ab.foto(p, 'nah1'))
+    rec.pages.append([9])
+    s2 = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)   # Neustart vor der Erkennung
+    run_jobs(s2)
+    k0, k1 = s2.ab.seiten[p]['karten']
+    assert plan.chosen(k0)['id'] == 'sv1-9' and k0['nah'] and 'nahLaeuft' not in k0
+    assert plan.chosen(k1)['id'] == 'sv1-2' and 'nahLaeuft' not in k1
+    s2.delete_card(p, 1)
+    (p2,) = shoot(s2, rec, lauf, [3])
+    s2.photo(lauf, JPEG, seite=p2, nah=0, anfrage=s2.ask_phone(p2, 0)['id'])
+    s2.accept(p2)                                                    # übernommen, bevor die Nahaufnahme erkannt ist
+    rec.pages.append([8])
+    run_jobs(s2)
+    k = s2.ab.seiten[p2]['karten'][0]
+    assert s2.ab.seiten[p2]['status'] == 'uebernommen' and plan.chosen(k)['id'] == 'sv1-3' and 'nahLaeuft' not in k
+
+
 def test_phone_sees_requests_from_every_scan(setup):
     s, sheet, rec = setup
     a = s.new_lauf('lose')['id']
