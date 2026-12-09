@@ -15,7 +15,6 @@ button { font: inherit; border: 1px solid var(--line); border-radius: 8px; paddi
 button:hover { border-color: #b9bec5; }
 button.main { background: var(--acc); border-color: #e0b200; font-weight: 600; }
 button.small { padding: 3px 8px; font-size: 12px; }
-button.blue { background: var(--acc2); border-color: var(--acc2); color: #fff; }
 button:disabled { opacity: .45; cursor: default; }
 input[type=text], select { font: inherit; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: #fff; }
 .hint { color: var(--mut); }
@@ -534,8 +533,6 @@ function infoTag(k) {
 
 function renderPage() {
   const p = S.page;
-  const l = findPage(p.id);
-  const lauf = l ? l.lauf : null;
   const [cols, rows0] = p.art === 'lose' ? [3, 3] : (GRID[p.faecher] || [3, 3]);
   const at = S.place = placement(p, cols, Math.max(rows0, Math.ceil(p.karten.length / cols)));
   const rows = Math.max(rows0, Math.ceil(p.karten.length / cols), Math.floor(Math.max(-1, ...at) / cols) + 1);

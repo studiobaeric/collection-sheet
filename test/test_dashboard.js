@@ -220,7 +220,7 @@ t.section('Wertverlauf und Preislauf');
   history(env, []);
   env.ctx.preiseJetztAktualisieren();
   const total = env.ctx.collectionValue_(env.ctx.readData_(env.sheet('Daten'))).total;
-  eq('nach dem Preislauf: Preise vom heute', cell(env, 'C3'), 'Preise vom ' + env.ctx.dmyText_(today(env)));
+  eq('nach dem Preislauf: Preise vom heute', cell(env, 'C3'), 'Preise vom ' + today(env).split('-').reverse().join('.'));
   eq('heutiger Wert im Wertverlauf', dash(env).getRange('R2').getValue(), total);
 }
 

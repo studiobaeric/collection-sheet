@@ -74,11 +74,3 @@ class Ablage:
     def foto(self, page_id, kind=''):
         """Pfad eines Fotos: '' Foto der Seite, 'roh' bis zur Erkennung, 'nah3' Nahaufnahme von Karte 3 (roh)"""
         return self._p('seiten', page_id + ('-' + kind if kind else '') + '.jpg')
-
-    def drop_seite(self, page_id):
-        self.seiten.pop(page_id, None)
-        for path in glob.glob(self._p('seiten', page_id + '*')):
-            try:
-                os.remove(path)
-            except OSError:
-                pass

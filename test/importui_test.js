@@ -506,7 +506,7 @@ async function toStep3(E) {
     ok('Web: nur Start-Aufrufe aus Ui.html', J(E.names().sort()) === J(['getCollection', 'getSetSuggestions', 'getUiConfig', 'getUpdateInfo']), E.names());
     await E.startup();
     ok('Web: Import-Tab versteckt', E.$('tabImport').classList.contains('hidden'));
-    ok('Web: ohne Import-Teil (#36 A3)', !E.$('paneImport') && typeof E.win.impInit === 'undefined' && typeof E.win.impInitCalls === 'undefined');
+    ok('Web: ohne Import-Teil (#36 A3)', !E.$('paneImport') && typeof E.win.impInit === 'undefined');
     E.win.showTab('import');
     ok('Web: showTab(import) bleibt bei Hinzufügen', !E.$('paneAdd').classList.contains('hidden') && E.pending.length === 0, E.names());
     ok('Web: keine Skriptfehler', E.errors.length === 0, E.errors);
@@ -518,7 +518,7 @@ async function toStep3(E) {
   ok('Sidebar: beim Laden nur getSetSuggestions, getUiConfig, getUpdateInfo, getCollection', J(E.names().sort()) === J(['getCollection', 'getSetSuggestions', 'getUiConfig', 'getUpdateInfo']), E.names());
   await E.startup();
   ok('Sidebar: Import-Tab sichtbar, Bereich noch leer', !$('tabImport').classList.contains('hidden') && $('impMain').innerHTML === '');
-  ok('Sidebar: impInit noch nicht aufgerufen', E.win.impInitCalls === 0);
+  ok('Sidebar: impInit noch nicht aufgerufen', E.calls('importState').length === 0);
 
   // ---- Übersicht ----
   E.click($('tabImport'));
@@ -550,7 +550,6 @@ async function toStep3(E) {
   await E.respond('importState', { last: true, value: Object.assign(E.S.importState(), { imports: [E.S.imports[0]] }) });
   await E.respond('importState', { value: E.S.importState() });
   ok('veraltete importState-Antwort verworfen', E.main().querySelectorAll('.imp-imp').length === 1);
-  ok('impInit gezählt', E.win.impInitCalls === 3);
 
   // ---- Einstellungen ----
   E.click(E.btn(E.main(), 'Einstellungen ▼'));

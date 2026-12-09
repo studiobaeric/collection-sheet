@@ -1158,11 +1158,11 @@ function createEnv(opts) {
    */
   env.search = (query, setText, opts) => {
     opts = opts || {};
-    const sorts = env.run('COLL_SORTS');
-    const sort = Object.prototype.hasOwnProperty.call(sorts, opts.sort) ? String(opts.sort) : 'set';
-    const desc = opts.desc == null || opts.desc === '' ? sorts[sort].desc : opts.desc === true || opts.desc === 'true';
-    const dexNr = Math.max(0, Math.floor(Number(opts.dex) || 0));
     const B = browserSearch();
+    const def = B.sorts.find(o => o[0] === opts.sort) || B.sorts[0];  // [Schlüssel, Name, Standard absteigend, …]
+    const sort = def[0];
+    const desc = opts.desc == null || opts.desc === '' ? def[2] : opts.desc === true || opts.desc === 'true';
+    const dexNr = Math.max(0, Math.floor(Number(opts.dex) || 0));
     const words = String(query || '').trim().split(/\s+/).filter(Boolean);
     const stx = String(setText || '').trim().toLowerCase();
     const groups = env.uiCall('getCollection').groups.filter(g => B.collMatch(g, words, stx, dexNr, ''));
@@ -1182,7 +1182,10 @@ function browserSearch() {
   if (a < 0 || b < a) throw new Error('Suchfunktionen in Ui.html nicht gefunden');
   const box = vm.createContext({ dexKeyOf: t => String(t) });
   vm.runInContext(ui.slice(a, b), box);
-  browserSearch_ = { collMatch: box.collMatch, collCmp: box.collCmp };
+  const s = ui.indexOf('var COLL_SORTS = ['), e = ui.indexOf('];', s);  // die Sortierungen der Seite
+  if (s < 0 || e < s) throw new Error('COLL_SORTS in Ui.html nicht gefunden');
+  vm.runInContext(ui.slice(s, e + 2), box);
+  browserSearch_ = { collMatch: box.collMatch, collCmp: box.collCmp, sorts: box.COLL_SORTS };
   return browserSearch_;
 }
 

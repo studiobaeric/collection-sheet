@@ -220,14 +220,6 @@ function dateText_(x) {
   return Utilities.formatDate(d, tz_(), 'yyyy-MM-dd');
 }
 
-/** 'yyyy-MM-dd' (Text oder Datum) -> 'dd.MM.yyyy'; anderes bleibt, wie es ist. */
-function dmyText_(x) {
-  if (x == null || x === '') return '';
-  if (x instanceof Date) return isNaN(x.getTime()) ? '' : Utilities.formatDate(x, tz_(), 'dd.MM.yyyy');
-  const m = String(x).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? m[3] + '.' + m[2] + '.' + m[1] : String(x);
-}
-
 function todayText_() {
   return dateText_(new Date());
 }
@@ -308,10 +300,10 @@ function tmrDone_() {
   console.log(t.name + ' ' + (Date.now() - t.t0) + ' ms: ' + t.parts.join(', '));
 }
 
-function notify_(msg, title) {
+function notify_(msg) {
   Logger.log(msg);
   if (busyNotes_) busyNotes_.push(String(msg)); // die nächste Laufmeldung ersetzt sie gleich, notifyDone_ zeigt sie wieder
-  try { ss_().toast(msg, title || 'Pokémon', 10); } catch (e) { /* kein UI */ }
+  try { ss_().toast(msg, 'Pokémon', 10); } catch (e) { /* kein UI */ }
 }
 
 /** Hinweise (notify_), die während einer Laufmeldung kamen; notifyDone_ hängt sie an die Fertig-Meldung. */
@@ -993,11 +985,11 @@ function exemplareText_(rows) {
 }
 
 /** Datenzeilen nach Gruppenschlüssel: [{gkey, idx: [Zeilenindizes]}] in der Reihenfolge des ersten Auftretens. */
-function groupRows_(rows, skip) {
+function groupRows_(rows) {
   const byKey = {};
   const list = [];
   rows.forEach(function (r, i) {
-    if (!isDataRow_(r) || (skip && skip[i])) return;
+    if (!isDataRow_(r)) return;
     const g = groupKey_(r);
     if (!byKey[g]) { byKey[g] = { gkey: g, idx: [] }; list.push(byKey[g]); }
     byKey[g].idx.push(i);
@@ -1919,8 +1911,8 @@ function setupSheets_(ss, keepControls, step) {
   try { prevName = ss.getActiveSheet().getName(); } catch (e) { prevName = ''; }
   step('Blätter anlegen');
   setupDataSheet_(ss);
-  setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7], true);
-  setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3], true);
+  setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7]);
+  setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3]);
   setupHistorySheet_(ss);
   setupCardHistSheet_(ss);
   setupImportSheets_(ss);
@@ -1938,7 +1930,7 @@ function setupSheets_(ss, keepControls, step) {
  */
 function setupFormulaSheets_(ss, keepControls, step) {
   step = step || function () {};
-  setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   setupRaritySheet_(ss);
   step('Sammlung aufbauen');
   withLock_(function () {
@@ -2150,12 +2142,13 @@ function applyDataFormats_(sh) {
   if (lastCol > NCOL) sh.getRange(2, NCOL + 1, rows, lastCol - NCOL).setNumberFormat('@');
 }
 
-function setupSimpleSheet_(ss, name, headers, textCols, hidden) {
+/** Verstecktes Blatt mit Kopfzeile, die Spalten textCols (0-basiert) als Text */
+function setupSimpleSheet_(ss, name, headers, textCols) {
   const sh = getOrCreateSheet_(ss, name);
   writeHeaders_(sh, headers);
   const rows = sh.getMaxRows() - 1;
   textCols.forEach(function (c) { sh.getRange(2, c + 1, rows, 1).setNumberFormat('@'); });
-  if (hidden) sh.hideSheet();
+  sh.hideSheet();
   return sh;
 }
 
@@ -2248,16 +2241,6 @@ function groupFormatRow_(width) {
 // Damit eine deutsche Tabelle die Formeln genauso liest: keine Zahlen mit Nachkommastellen, keine {…}-Listen, TEXT nur
 // mit „0“-Mustern, an Text nur ganze Zahlen hängen. Fehler bleiben sichtbar (kein IFERROR um alles).
 
-/** Blattnamen für die Formeln; der Formeltest setzt eigene ein. */
-function formulaSheets_(names) {
-  const out = {
-    data: SHEETS.data, groups: SHEETS.groups, cardHist: SHEETS.cardHist, dexIds: SHEETS.dexIds,
-    dexData: SHEETS.dexData, hist: SHEETS.hist, dexForms: SHEETS.dexForms, dex: SHEETS.dex
-  };
-  Object.keys(names || {}).forEach(function (k) { out[k] = names[k]; });
-  return out;
-}
-
 /** Bezug auf ein Blatt, immer in Anführungszeichen: 'Pokédex-Daten'!A2:A */
 function fref_(sheet, a1) {
   return "'" + String(sheet).replace(/'/g, "''") + "'!" + a1;
@@ -2310,7 +2293,7 @@ function listWithHint_(body, nameCol, hint) {
     'IF(ISERROR(INDEX(lst, 1, ' + nameCol + ')), ' + hint + ', IFERROR(lst, ""))');
 }
 
-/** 'yyyy-MM-dd…' -> 'dd.MM.yyyy' wie dmyText_ (anderer Text bleibt). */
+/** 'yyyy-MM-dd…' -> 'dd.MM.yyyy' (anderer Text bleibt). */
 function ymdToDmyFormula_(x) {
   return 'REGEXREPLACE(' + x + ', "^\\s*(\\d{4})-(\\d{2})-(\\d{2}).*$", "$3.$2.$1")';
 }
@@ -2344,12 +2327,12 @@ function joinPerGroupPairs_(p, src, pieceExpr, pivotExpr, sep, out) {
 
 /**
  * Formel des Blatts Gruppen (A2): je Karte + Variante + Sonderversion eine Zeile mit den Spalten aus GROUP_HEADERS,
- * dahinter die gezeigten Zusatzspalten. extras: [{name, col}] (col: Spalte in Daten, 1-basiert, 0 = fehlt); names: formulaSheets_.
+ * dahinter die gezeigten Zusatzspalten. extras: [{name, col}] (col: Spalte in Daten, 1-basiert, 0 = fehlt).
  * Rechnet dasselbe wie bis 1.1.3 das Skript; die Reihenfolge der Zeilen ist egal (die Sammlung sortiert selbst).
  * Zusatzspalten mit mehreren Werten nennen sie alphabetisch.
  */
-function groupsFormula_(extras, names) {
-  const n = formulaSheets_(names);
+function groupsFormula_(extras) {
+  const n = SHEETS;
   extras = extras || [];
   let width = NCOL;
   extras.forEach(function (x) { if (x.col > 0) width = Math.max(width, x.col); });
@@ -2500,8 +2483,8 @@ function groupsFormula_(extras, names) {
  * Gruppen mit Exemplaren. Eine Karte mit mehreren Nummern („25 644“) zählt bei jeder: SPLIT legt die Nummern in
  * Spalten, MMULT schreibt Anzahl und Wert in dieselbe Form, TOCOL macht daraus eine lange Liste, QUERY zählt je Nummer.
  */
-function dexStatsFormula_(names) {
-  const n = formulaSheets_(names);
+function dexStatsFormula_() {
+  const n = SHEETS;
   const g = function (h) { return gref_(n, h); };
   const fms = fref_(n.dexForms, 'A2:I');
   const pairs = [
@@ -2531,8 +2514,8 @@ function dexStatsFormula_(names) {
  * nach Nummer und Form, gefiltert nach Status (B4), Generation (C4) und Suche (D4), ohne LAMBDA. „6“ findet alle Zeilen
  * von Glurak.
  */
-function dexListFormula_(names) {
-  const n = formulaSheets_(names);
+function dexListFormula_() {
+  const n = SHEETS;
   const d = function (a1) { return fref_(n.dexData, a1); };
   const pairs = [
     ['dat', 'SORT(FILTER(' + d('A2:M') + ', ' + d('A2:A') + '<>"", ' + d('K2:K') + '=1), 1, TRUE, 13, TRUE)'],
@@ -2554,8 +2537,8 @@ function dexListFormula_(names) {
  * Nummer), direkt aus Gruppen, sortiert wie die Sammlung nach Set. Bilder per IMAGE über die ganze Spalte (ohne MAP).
  * Formen (#55): Eine Art zeigt alle ihre Karten, eine Form nur ihre, die Grundform dazu die der ausgeblendeten Formen.
  */
-function dexCardFormula_(names) {
-  const n = formulaSheets_(names);
+function dexCardFormula_() {
+  const n = SHEETS;
   const d = function (a1) { return fref_(n.dexData, a1); };
   const g = function (h) { return gref_(n, h); };
   const c = function (h) { return 'CHOOSECOLS(srt, ' + GCOL[h] + ')'; };
@@ -2594,8 +2577,8 @@ function dmyFormula_(x, short) {
  * bisher: R2 Wertverlauf, R93:R94 Pokédex-Balken, T10 dessen Maximum. Texte mit Beträgen setzen die Formeln aus
  * ganzen Zahlen zusammen („1.234,50 €“), weil TEXT mit Kommamustern in einer deutschen Tabelle anders rechnet.
  */
-function dashFormulas_(names) {
-  const n = formulaSheets_(names);
+function dashFormulas_() {
+  const n = SHEETS;
   const g = function (h) { return gref_(n, h); };
   // wie das Blatt Pokédex: die sichtbaren Zeilen (Arten und eingeblendete Formen, #55)
   const own = 'SUMPRODUCT((' + fref_(n.dexData, 'K2:K') + '=1)*(' + fref_(n.dexData, 'F2:F') + '>0))';
@@ -2757,7 +2740,7 @@ function planDex_(st, look, card) {
   const want = dexMapOf_(storeLiveRows_(st).filter(function (r) { return isDataRow_(r) && heads[dexKey_(groupKey_(r))]; }), look.dexIds,
     dexFormCtx_(look));
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   let vals;
   try { vals = sh.getRange('A:E').getValues(); } catch (e) { ensureCols_(sh, 5); vals = sh.getRange('A:E').getValues(); }
   const rowA = {}, rowD = {};
@@ -2967,13 +2950,13 @@ function setupViewSheet_(ss, keepControls) {
 
 /**
  * Die eine Formel der Sammlungsansicht: liest das Blatt Gruppen, filtert, sortiert und gibt die Tabelle aus.
- * nExtras = Anzahl der gezeigten Zusatzspalten (Gruppen-Spalten nach GROUP_HEADERS); names: formulaSheets_.
+ * nExtras = Anzahl der gezeigten Zusatzspalten (Gruppen-Spalten nach GROUP_HEADERS).
  * Ohne LAMBDA (#39 V2): Alle Schritte rechnen über ganze Spalten. Mehrere Suchwörter ergeben eine Matrix
  * Einträge × Wörter, MMULT zählt je Eintrag die passenden Wörter. Anzeige, Wert und Suchtext kommen fertig aus
  * den Hilfsspalten von Gruppen (groupsFormula_).
  */
-function viewFormula_(nExtras, names) {
-  const sn = formulaSheets_(names);
+function viewFormula_(nExtras) {
+  const sn = SHEETS;
   const n = Math.max(0, Math.floor(Number(nExtras) || 0));
   const w = GROUP_HEADERS.length + n;
   const zc = w + 1, mc = w + 2;
@@ -4744,7 +4727,7 @@ function editEntry(eid, changes, qty, cards) {
       const c = extraCols[String(name).trim()];
       if (c != null) next[c] = extras[name] == null ? '' : String(extras[name]).trim();
     });
-    const formOut = forms ? editForms_(st, src, forms, look) : null;
+    const formOut = forms ? editForms_(src, forms, look) : null;
     const changed = next.some(function (v, c) { return c !== COL.changed && String(v) !== String(src[c]); });
     if (!changed) {
       const res0 = { ok: true, eid: String(src[COL.eid]), gkey: groupKey_(src) };
@@ -4800,7 +4783,7 @@ function editEntry(eid, changes, qty, cards) {
  * Pokédex-Nummern E nachtragen, damit Blatt Pokédex und Dashboard gleich mitzählen. Nur Kennungen, die zu den
  * Pokémon der Karte passen und die es gibt. Innerhalb der Sperre. -> die Kennungen der Karte danach
  */
-function editForms_(st, src, forms, look) {
+function editForms_(src, forms, look) {
   const fx = dexFormCtx_(look);
   const nums = dexOfRow_(src, look.dexIds);
   const keep = forms.filter(function (t) {
@@ -5392,7 +5375,7 @@ function keepForeignSheet_(ss, name, headers) {
 
 function setupCardHistSheet_(ss) {
   keepForeignSheet_(ss, SHEETS.cardHist, CARD_HIST_HEADERS);
-  return setupSimpleSheet_(ss, SHEETS.cardHist, CARD_HIST_HEADERS, [0, 1, 2, 4, 6, 8, 9], true);
+  return setupSimpleSheet_(ss, SHEETS.cardHist, CARD_HIST_HEADERS, [0, 1, 2, 4, 6, 8, 9]);
 }
 
 /**
@@ -5751,16 +5734,6 @@ const RARITY_SEED = [
   ['Mega Hyper Rare', 9], ['Schwarz-Weiß Selten', 9], ['Black White Rare', 9],
   ['Promo', ''], ['Klassische Kollektion', ''], ['Classic Collection', ''], ['Keine', ''], ['None', '']
 ];
-// Sortierungen der Sammlung in Seitenleiste und Web-App; desc = Standardrichtung beim Auswählen
-const COLL_SORTS = {
-  set: { label: 'Set', desc: false },
-  dex: { label: 'Pokédex-Nr.', desc: false },
-  rarity: { label: 'Seltenheit', desc: true },
-  name: { label: 'Name', desc: false },
-  price: { label: 'Preis', desc: true },
-  added: { label: 'Neueste', desc: true }
-};
-
 // Namen aller Pokémon nach Pokédex-Nummer (Quelle: PokeAPI, pokemon_species_names), durch | getrennt
 const DEX_NAMES_DE = [
   'Bisasam|Bisaknosp|Bisaflor|Glumanda|Glutexo|Glurak|Schiggy|Schillok|Turtok|Raupy|Safcon|Smettbo|Hornliu|',
@@ -6059,7 +6032,7 @@ function storeDexIds_(map) {
   const ids = Object.keys(map || {}).filter(function (id) { return id && Array.isArray(map[id]); });
   if (!ids.length) return 0;
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   const last = Math.max(1, sh.getLastRow());
   const old = last >= 2 ? sh.getRange(2, 1, last - 1, 2).getValues() : [];
   const rowOf = {};
@@ -6119,10 +6092,10 @@ function dexMapOf_(rows, cache, fx) {
  * Beim Speichern einzelner Karten trägt planDex_ nur deren Einträge nach. Innerhalb der Sperre.
  * -> Anzahl geänderter Einträge
  */
-function syncDexMap_(rows, cache) {
+function syncDexMap_(rows) {
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
-  const want = dexMapOf_(rows || [], cache || loadDexIds_());
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
+  const want = dexMapOf_(rows || [], loadDexIds_());
   const last = sh.getLastRow();
   const old = last >= 2 && sh.getMaxColumns() >= 5 ? sh.getRange(2, 4, last - 1, 2).getValues() : [];
   const have = {};
@@ -6245,8 +6218,8 @@ function setupPokedexDataSheet_(ss) {
  * Formel in Pokédex-Daten K2 (#55): 1 = die Zeile steht im Pokédex. Eine Art, solange keine ihrer Formen eingeblendet
  * ist; eine Form, wenn Pokédex-Formen sie sichtbar nennt (die Grundform, sobald eine andere Form der Art sichtbar ist).
  */
-function dexVisibleFormula_(names) {
-  const n = formulaSheets_(names);
+function dexVisibleFormula_() {
+  const n = SHEETS;
   const f = fref_(n.dexForms, 'A2:H');
   return '=ARRAYFORMULA(IF(A2:A="", "", IF(J2:J="", IFERROR(1-VLOOKUP(I2:I & "_1", ' + f + ', 8, FALSE), 1), ' +
     'IFERROR(VLOOKUP(I2:I, ' + f + ', 8, FALSE), 0))))';
@@ -6651,8 +6624,8 @@ function refreshDexForms_(force) {
  * sichtbar, wenn ihre Gruppe angehakt ist, die Grundform, wenn eine andere Form ihrer Art sichtbar ist. „Zählt zu“: die
  * Zeile, zu der Karten dieser Form zählen (die Form selbst, sonst die Grundform „6_1“, sonst die Art „6“).
  */
-function dexFormsFormula_(names) {
-  const n = formulaSheets_(names);
+function dexFormsFormula_() {
+  const n = SHEETS;
   const f = function (a1) { return fref_(n.dexForms, a1); };
   const pairs = [
     ['tok', f('A2:A')],
@@ -6777,7 +6750,7 @@ function dexTokensOfRow_(r, cache, fx) {
  */
 function setDexManual_(key, tokens) {
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   ensureCols_(sh, 7);
   const last = sh.getLastRow();
   const vals = last >= 2 ? sh.getRange(2, 6, last - 1, 2).getValues() : [];

@@ -309,7 +309,7 @@ function updTakeoverSheets_() {
  * Blätter der alten Tabelle, die ihr Tool angelegt hat: {Name: true}, aus ihren Einstellungen (TOOL_SHEETS, seit 1.0).
  * Das Hinweisblatt einer früheren Übernahme gehört dazu, wenn die Tabelle schon einmal übernommen wurde.
  */
-function updOldToolSheets_(old, st) {
+function updOldToolSheets_(st) {
   const out = {};
   let names = [];
   try { const a = JSON.parse(st.map.TOOL_SHEETS || ''); if (Array.isArray(a)) names = a.map(String); } catch (e) { /* leer */ }
@@ -424,7 +424,7 @@ function takeoverPreview(url) {
   const o = updOpenOld_(url);
   if (o.busy) throw new Error(UPD_TAKE_BUSY);
   const old = o.old, st = o.settings;
-  const tool = updOldToolSheets_(old, st);
+  const tool = updOldToolSheets_(st);
   const data = old.getSheetByName(SHEETS.data);
   const head = data.getRange(1, 1, 1, Math.max(1, data.getLastColumn())).getValues()[0].map(String);
   const cntCol = head.indexOf('Anzahl');
@@ -467,7 +467,7 @@ function takeoverPreview(url) {
 
 /** Eigene Blätter des Nutzers in der alten Tabelle (nicht von ihrem Tool, nicht leer). st: deren Einstellungen */
 function updOwnSheets_(old, st) {
-  const tool = updOldToolSheets_(old, st);
+  const tool = updOldToolSheets_(st);
   return old.getSheets().filter(function (sh) { return !tool[sh.getName()] && (sh.getLastRow() > 0 || sh.getLastColumn() > 0); });
 }
 
@@ -567,7 +567,7 @@ function updTakeoverRun_(url) {
     throw new Error('Die alte Tabelle lässt sich mit deinem Konto nicht bearbeiten. Übernehmen geht nur aus einer Tabelle, die du bearbeiten darfst.');
   }
   const when = Utilities.formatDate(new Date(), tz_(), 'dd.MM.yyyy HH:mm');
-  const tool = updOldToolSheets_(old, st);
+  const tool = updOldToolSheets_(st);
   const toCopy = updTakeoverSheets_().filter(function (n) { return tool[n] && old.getSheetByName(n); });
   const ownSheets = updOwnSheets_(old, st);
   // Schritte: Blätter, eigene Blätter, Datenformat, 4 aus setupSheets_, Auslöser, Freigaben, Stilllegen
@@ -707,7 +707,7 @@ function updMarkOld_(old, st, newUrl, when) {
   let created = false;
   try {
     if (sh) sh.clear(); else { sh = old.insertSheet(name, 0); created = true; }
-    updWriteNotice_(old, sh, st, newUrl, when);
+    updWriteNotice_(old, sh, newUrl, when);
   } catch (e) {
     // sonst wäre die alte Tabelle stillgelegt, ohne dass die Übernahme fertig ist
     try { writeSettings_(old, { TAKEN_OVER_BY: st.map.TAKEN_OVER_BY || '', TAKEN_OVER_AT: st.map.TAKEN_OVER_AT || '', TAKEN_OVER_SHEET: st.map.TAKEN_OVER_SHEET || '' }); } catch (e2) { /* bleibt markiert */ }
@@ -718,7 +718,7 @@ function updMarkOld_(old, st, newUrl, when) {
 }
 
 /** Text des Hinweisblatts sh in der alten Tabelle. */
-function updWriteNotice_(old, sh, st, newUrl, when) {
+function updWriteNotice_(old, sh, newUrl, when) {
   const lines = [
     ['Diese Tabelle wurde übernommen'],
     [''],
