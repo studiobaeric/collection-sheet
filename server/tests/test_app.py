@@ -102,8 +102,13 @@ class FakeRecognizer:
                     else (np.float64(quads[n]) / [w, h]).round(4).tolist())
             out.append({'crop': '', 'quad': quad, 'number': '%d/198' % i,
                         'candidates': [dict(card(i), score=0.9, numberMatch=True),
-                                       dict(card(i, set_id='sv2'), score=0.8, numberMatch=False)], 'lang': 'DE'})
+                                       dict(card(i, set_id='sv2'), score=0.8, numberMatch=False)], 'lang': 'DE',
+                        'vektor': 'v%d' % i})
         return out
+
+    def similar(self, vektor, ids):
+        """wie vision.similarity: nur ids aus dem Index (sv1-…), die eigene Karte am ähnlichsten"""
+        return {i: 0.5 if i == 'sv1-' + vektor[1:] else 0.25 for i in ids if i.startswith('sv1-')}
 
 
 JPEG = cv2.imencode('.jpg', np.full((120, 90, 3), 128, np.uint8))[1].tobytes()
@@ -410,6 +415,21 @@ def test_rectangles_can_be_moved_added_and_deleted(setup):
         s.delete_card(p, 0)                                  # schon im Sheet
 
 
+def test_search_hits_get_the_similarity_of_the_card(setup):
+    """PC-Suche (#77): Werte aus dem Bildvektor der Karte, der auf dem PC bleibt; ohne Vektor (vor 1.3.1 erkannt) keine"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='S')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    assert s.similar(p, 1, ['sv1-2', 'sv1-5', 'xy-1']) == {'werte': {'sv1-2': 0.5, 'sv1-5': 0.25}}
+    assert all('vektor' not in k for k in s.page_detail(p)['karten'])
+    del s.ab.seiten[p]['karten'][0]['vektor']               # Seite, die 1.3.0 erkannt hat
+    assert s.similar(p, 0, ['sv1-1']) == {'werte': {}}
+    assert s.similar(p, 5, ['sv1-1']) == {'werte': {}}      # diese Karte gibt es nicht (mehr)
+    rec.pages.append([7])
+    s.set_quad(p, 0, [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]])
+    assert s.similar(p, 0, ['sv1-7']) == {'werte': {'sv1-7': 0.5}}   # neu erkannt: wieder mit Vektor
+
+
 def test_cards_move_in_the_grid(setup):
     s, sheet, rec = setup
     lauf = s.new_lauf('neu', name='G')['id']
@@ -445,6 +465,28 @@ def test_duplicate_photo_and_deleted_page(setup):
     s.delete_page(b)
     assert [p['nr'] for p in s.lauf_status(lauf)['seitenListe']] == [1, 2]
     assert s.ab.seiten[c]['nr'] == 2
+
+
+def test_duplicate_pages_are_rechecked_and_can_both_stay(setup):
+    """#78: Die spätere Seite zeigt auf die frühere; nach Verwerfen, Ändern und „beide behalten“ neu geprüft"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='D')['id']
+    a, b, c = shoot(s, rec, lauf, [1, 2, 3], [5, 6], [1, 2, 3])
+    doppelt = lambda: [p['doppelt'] for p in s.lauf_status(lauf)['seitenListe']]   # noqa: E731
+    assert doppelt() == [None, None, a]
+    s.keep_both(c, a)                                        # verschiedene Seiten: Warnung weg, bleibt weg
+    assert doppelt() == [None, None, None]
+    s.change_card(c, 0, {'variante': 'reverse'})
+    assert doppelt() == [None, None, None]
+    (d,) = shoot(s, rec, lauf, [1, 2, 3])                    # noch ein Foto davon: doppelt zur ersten
+    assert doppelt() == [None, None, None, a]
+    s.delete_page(a)                                         # die erste verworfen: c und d sind jetzt das Paar
+    assert doppelt() == [None, None, c]
+    s.change_card(d, 0, {'eigene': {'id': 'sv1-9', 'name': 'Karte 9'}})
+    s.change_card(d, 1, {'eigene': {'id': 'sv1-8', 'name': 'Karte 8'}})
+    assert doppelt() == [None, None, None]                   # nur noch eine gleiche Karte
+    with pytest.raises(app.Fehler):
+        s.keep_both(b, 'gibt-es-nicht')
 
 
 def test_blurry_preview_and_photo_are_flagged(setup, monkeypatch):

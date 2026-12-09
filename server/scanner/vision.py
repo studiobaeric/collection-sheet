@@ -335,17 +335,29 @@ def rank(sims, meta, number, top=3):
     return out[:top]
 
 
+def similarity(index, vektor, ids):
+    """Bildvektor einer Karte (aus scan mit vector=True) -> {id: Ähnlichkeit} für die ids, die im Index stehen; derselbe
+    Wert wie 'score' der Treffer. Passt der Vektor nicht zum Index (anderes Modell), leer."""
+    v = np.frombuffer(base64.b64decode(vektor), np.float16).astype(np.float32)
+    if v.size != index['vectors'].shape[1]:
+        return {}
+    if 'rows' not in index:
+        index['rows'] = {m['id']: i for i, m in enumerate(index['meta'])}
+    return {i: round(float(index['vectors'][index['rows'][i]] @ v), 4) for i in ids if i in index['rows']}
+
+
 def thumb(card, width=160):
     small = cv2.resize(card, (width, round(width * CARD_RATIO)), interpolation=cv2.INTER_AREA)
     return base64.b64encode(cv2.imencode('.jpg', small, [cv2.IMWRITE_JPEG_QUALITY, 70])[1]).decode('ascii')
 
 
-def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lang=None, quads=None):
+def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lang=None, quads=None, vector=False):
     """Foto (BGR) -> [{crop, quad, number, candidates[, lang]}] in Lesereihenfolge. index: {'vectors': (N, D), 'meta': [..]}
     quad: Ecken der Karte im Foto, als Anteil von Breite und Höhe. whole: ohne gefundene Karte das ganze Foto als eine
     Karte nehmen (Foto einer einzelnen Karte bis zum Rand); sonst bleibt die Liste leer (leere Ordnerseite).
     read_lang: liest zusätzlich die Sprache (NumberReader.lang). times: dict, bekommt die Sekunden je Schritt
-    (bildvergleich, nummer, rest). quads: Ecken der Karten in Pixeln (am PC von Hand gezogen) statt selbst suchen"""
+    (bildvergleich, nummer, rest). quads: Ecken der Karten in Pixeln (am PC von Hand gezogen) statt selbst suchen.
+    vector: je Karte auch ihr Bildvektor ('vektor', float16 als Base64) für similarity()"""
     t0 = time.perf_counter()
     h, w = img.shape[:2]
     quads = find_cards(img) if quads is None else [_order(q) for q in quads]
@@ -359,7 +371,8 @@ def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lan
     out = []
     t1 = t2 = t3 = time.perf_counter()
     if cards:
-        sims = vectors(embed, cards) @ index['vectors'].T
+        vecs = vectors(embed, cards)
+        sims = vecs @ index['vectors'].T
         t2 = time.perf_counter()
 
         def read(card):
@@ -367,11 +380,13 @@ def scan(img, index, embed, read_number, top=3, times=None, whole=True, read_lan
         with ThreadPoolExecutor(min(len(cards), os.cpu_count() or 1)) as pool:
             reads = list(pool.map(read, cards))
         t3 = time.perf_counter()
-        for card, q, s, ((text, number), lang) in zip(cards, quads, sims, reads):
+        for card, q, v, s, ((text, number), lang) in zip(cards, quads, vecs, sims, reads):
             c = {'crop': thumb(card), 'quad': [[round(float(x) / w, 4), round(float(y) / h, 4)] for x, y in q],
                  'number': text.strip(), 'candidates': rank(s, index['meta'], number, top)}
             if read_lang:
                 c['lang'] = lang
+            if vector:
+                c['vektor'] = base64.b64encode(v.astype(np.float16).tobytes()).decode('ascii')
             out.append(c)
     if times is not None:
         times.update(bildvergleich=t2 - t1, nummer=t3 - t2, rest=t1 - t0 + time.perf_counter() - t3)
