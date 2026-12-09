@@ -3,7 +3,8 @@
   einstellungen.json   Schlüssel für das Handy, Verbindungscode zum Sheet
   ordner.json          Ordner mit Name, Ort, Fächern pro Seite und ihren Seiten (in Reihenfolge)
   laeufe.json          Scan-Läufe (neuer Ordner, Ordner aktualisieren, lose Karten)
-  seiten/ID.json       je fotografierte Seite die erkannten Karten; ID.jpg das Foto, ID-roh.jpg bis zur Erkennung
+  seiten/ID.json       je fotografierte Seite die erkannten Karten; ID.jpg das Foto, ID-roh.jpg bis zur Erkennung,
+                       ID-nahfoto.jpg die Nahaufnahme einer Karte (nahFoto)
 
 Alles bleibt im Speicher und wird bei jeder Änderung ganz geschrieben (erst in eine Hilfsdatei, dann umbenannt).
 """
@@ -72,13 +73,6 @@ class Ablage:
         write_json(self._p('seiten', page['id'] + '.json'), page)
 
     def foto(self, page_id, kind=''):
-        """Pfad eines Fotos: '' Foto der Seite, 'roh' bis zur Erkennung, 'nah3' Nahaufnahme von Karte 3 (roh)"""
+        """Pfad eines Fotos: '' Foto der Seite, 'roh' bis zur Erkennung, 'nah3' Nahaufnahme von Karte 3 (roh, bis zur
+        Erkennung), sonst die gespeicherte Nahaufnahme einer Karte (ihr nahFoto)"""
         return self._p('seiten', page_id + ('-' + kind if kind else '') + '.jpg')
-
-    def drop_seite(self, page_id):
-        self.seiten.pop(page_id, None)
-        for path in glob.glob(self._p('seiten', page_id + '*')):
-            try:
-                os.remove(path)
-            except OSError:
-                pass

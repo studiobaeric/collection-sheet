@@ -4,6 +4,23 @@
   "guideUrl": "https://github.com/studiobaeric/collection-sheet#von-hand-aktualisieren",
   "releases": [
     {
+      "version": "1.3.2",
+      "tag": "v1.3.2",
+      "date": "2026-12-09",
+      "prerelease": false,
+      "schema": "2",
+      "notes": [
+        "Suche am PC zeigt auch bei vielen Treffern die ähnlichsten Karten",
+        "Mehr anzeigen holt am PC die nächsten Suchergebnisse",
+        "Ecken einer Nahaufnahme am PC nachträglich anpassen",
+        "Nahaufnahme hängt nach einem Neustart nicht mehr fest",
+        "Ordner-Abschluss stoppt, wenn sich die Sammlung inzwischen änderte",
+        "Kartenscanner weist Anfragen ohne Schlüssel sofort ab",
+        "Funktion apiPruefen und Blatt API-Check entfernt",
+        "Ungenutzten Code aufgeräumt"
+      ]
+    },
+    {
       "version": "1.3.1",
       "tag": "v1.3.1",
       "date": "2026-12-08",

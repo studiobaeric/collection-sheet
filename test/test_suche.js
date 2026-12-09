@@ -104,7 +104,7 @@ t.section('Quelltext für die Seite (searchJs_)');
   const env = setup();
   const { src, S } = browserCode(env);
   ok('Hülle mit allen Funktionen, ohne „</script>“', /^\(function \(\) \{\n/.test(src) && !/<\/script/i.test(src) && src.length > 5000, src.slice(0, 60));
-  ok('liefert search, card, setNumber, url, sets, split', ['search', 'card', 'setNumber', 'url', 'sets', 'split'].every(k => typeof S[k] === 'function'), Object.keys(S));
+  ok('liefert search, card, setNumber, finish, url, sets, split', ['search', 'card', 'setNumber', 'finish', 'url', 'sets', 'split'].every(k => typeof S[k] === 'function'), Object.keys(S));
   ok('keine Apps-Script-Dienste im Quelltext', !/\b(SpreadsheetApp|UrlFetchApp|CacheService|PropertiesService|LockService|Utilities|Session|HtmlService|Logger)\b/.test(src));
   eq('Adressen wie auf dem Server', [S.url(['card', 'de', 'swsh3-025']), S.url(['name', 'en', 'Mr. Mime']), S.url(['set', 'de', 'sv03.5']), S.url(['sets', 'en'])],
     [H.API + 'de/cards/swsh3-025', H.API + 'en/cards?name=Mr.%20Mime', H.API + 'de/sets/sv03.5', H.API + 'en/sets']);
@@ -178,6 +178,11 @@ t.section('Treffer mit Preisen (#38 S1), wenige Runden (#38 S2)');
   eq('nur Set und Nummer: Sets, beide Kartenlisten des Sets, Details', r.rounds.map(x => x.join(',')), ['sets', 'set,set', 'card,card']);
   r = runBrowser(env, S, S.search({ name: 'Pika' }));
   ok('zu viele Treffer: keine Details geholt', r.value.tooMany === 30 && r.rounds.length === 1 && !r.urls.some(u => /\/cards\/p\d/.test(u)), r.rounds);
+  ok('zu viele Treffer: die Kandidaten kommen mit, die letzte Notiz bittet um Nummer oder Set (Kartenscanner, 1.3.2)',
+    r.value.cands.length === 30 && r.value.cands[0].id === 'p0-1' && /^30 Treffer/.test(r.value.notes[r.value.notes.length - 1]), r.value.notes);
+  const more = runBrowser(env, S, S.finish(r.value.stage, r.value.cands.slice(5, 10), [], r.value.inputName, '', null));
+  eq('„Mehr anzeigen“: Details für fünf davon in einer Runde, in derselben Reihenfolge', [more.rounds.length, more.value.cards.map(c => c.id)],
+    [1, ['p5-1', 'p6-1', 'p7-1', 'p8-1', 'p9-1']]);
   r = runBrowser(env, S, S.setNumber('swsh3', '136'));
   eq('Set-Auswahl: beide Kartenlisten in einer Runde, dann die Karte (ohne Bild in der Liste: gleich mit den englischen Daten)',
     r.rounds.map(x => x.join(',')), ['set,set', 'card,card']);

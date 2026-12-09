@@ -142,6 +142,11 @@ def shoot(s, rec, lauf, *pages):
     return out
 
 
+def close(s, lauf, wahl='behalten', einzeln=None):
+    """Abschluss wie die PC-Seite: mit der Liste der fehlenden Stücke, die sie gerade zeigt"""
+    s.close(lauf, wahl, einzeln, [f['eid'] for f in s.closing(lauf)['fehlend']])
+
+
 def new_binder(s, rec, name, *pages, zuordnen=True):
     lauf = s.new_lauf('neu', name=name, ort='Regal', faecher=9, zuordnen=zuordnen)['id']
     ids = shoot(s, rec, lauf, *pages)
@@ -282,12 +287,35 @@ def test_update_single_pages_finds_the_page_and_lists_missing_cards(setup):
     closing = s.closing(up['id'])
     assert [c['karte']['id'] for c in closing['neu']] == ['sv1-7']
     assert [f['id'] for f in closing['fehlend']] == ['sv1-5']
-    s.close(up['id'], 'behalten')
+    close(s, up['id'], 'behalten')
     run_jobs(s)
     assert sheet.count(5, '') == 1 and sheet.count(5, 'B') == 0 and sheet.count(7, 'B') == 1
     binder = s.ab.ordner[s.ab.laeufe[lauf]['ordner']]
     assert binder['seiten'] == [p1, n1]
     assert s.ab.laeufe[up['id']]['status'] == 'abgeschlossen'
+
+
+def test_closing_stops_when_the_collection_changed_meanwhile(setup):
+    """Die Wahl je fehlender Karte zählt nach ihrer Stelle in der Liste: Ändert sich die Sammlung zwischen Anzeige und
+    Versand, träfe sie sonst eine andere Karte (Audit 2026-12-09)"""
+    s, sheet, rec = setup
+    lauf, _ = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6, 8])
+    up = s.new_lauf('aktualisieren', ordner=s.ab.laeufe[lauf]['ordner'], modus='seiten')['id']
+    (n1,) = shoot(s, rec, up, [4, 8, 7])                     # Seite 2: Karten 5 und 6 fehlen, 7 ist neu
+    s.accept(n1)
+    shown = s.closing(up)['fehlend']
+    assert [f['id'] for f in shown] == ['sv1-5', 'sv1-6']
+    with pytest.raises(app.Fehler, match='neu laden'):
+        s.close(up, 'behalten', {'0': 'entfernen'})          # PC-Seite von vor 1.3.2
+    next(r for r in sheet.rows if r['id'] == 'sv1-5')['count'] = 0   # Karte 5 inzwischen in der Tabelle entfernt
+    s.close(up, 'behalten', {'0': 'entfernen'}, [f['eid'] for f in shown])   # Karte 5 entfernen
+    run_jobs(s)
+    assert s.ab.laeufe[up]['status'] == 'offen' and 'geändert' in s.ab.laeufe[up]['fehler']
+    assert sheet.count(6, 'B') == 1 and sheet.count(7) == 0  # nichts geändert, Karte 6 nicht statt Karte 5 entfernt
+    assert [f['id'] for f in s.closing(up)['fehlend']] == ['sv1-6']   # neu geöffnet: der neue Stand
+    close(s, up)
+    run_jobs(s)
+    assert s.ab.laeufe[up]['status'] == 'abgeschlossen' and sheet.count(6, '') == 1 and sheet.count(7, 'B') == 1
 
 
 def test_update_whole_binder_moves_cards_between_pages(setup):
@@ -300,11 +328,11 @@ def test_update_whole_binder_moves_cards_between_pages(setup):
     (n2,) = shoot(s, rec, up['id'], [3, 6, 6])
     s.accept(n1)
     with pytest.raises(app.Fehler):
-        s.close(up['id'])                                    # Seite 2 ist noch nicht geprüft
+        close(s, up['id'])                                   # Seite 2 ist noch nicht geprüft
     s.accept(n2)
     closing = s.closing(up['id'])
     assert [c['karte']['id'] for c in closing['neu']] == ['sv1-6'] and closing['fehlend'] == []
-    s.close(up['id'], 'entfernen')
+    close(s, up['id'], 'entfernen')
     run_jobs(s)
     assert sheet.count(6, 'B') == 2 and sheet.count(4, 'B') == 1
     assert s.ab.ordner[s.ab.laeufe[lauf]['ordner']]['seiten'] == [n1, n2]
@@ -319,7 +347,7 @@ def test_update_whole_binder_removes_what_is_not_photographed(setup):
     closing = s.closing(up['id'])
     missing = [f['id'] for f in closing['fehlend']]
     assert missing == ['sv1-3', 'sv1-4']
-    s.close(up['id'], 'behalten', {str(missing.index('sv1-4')): 'entfernen'})
+    close(s, up['id'], 'behalten', {str(missing.index('sv1-4')): 'entfernen'})
     run_jobs(s)
     assert sheet.count(3, '') == 1 and sheet.count(4) == 0
 
@@ -334,7 +362,7 @@ def test_binder_only_in_the_sheet_can_be_updated(setup):
     assert up['modus'] == 'ganz'                             # ohne gespeicherte Seiten nur der ganze Ordner
     (n1,) = shoot(s, rec, up['id'], [1, 3])
     s.accept(n1)
-    s.close(up['id'])
+    close(s, up['id'])
     run_jobs(s)
     assert sheet.count(2, '') == 1 and sheet.count(3, 'Vom alten PC') == 1
     assert s.start_info()['nurSheet'] == []
@@ -366,6 +394,72 @@ def test_loose_cards_and_retake_and_close_up(setup):
     s.accept(p)
     run_jobs(s)
     assert sheet.count(1, '') == 1 and sheet.count(3, '') == 1
+
+
+def close_up(s, rec, lauf, page, i, card_id):
+    """Nahaufnahme der Karte i, erkannt als card_id -> die Karte danach"""
+    req = s.ask_phone(page, i)
+    rec.pages.append([card_id])
+    s.photo(lauf, JPEG, seite=page, nah=i, anfrage=req['id'])
+    run_jobs(s)
+    return s.ab.seiten[page]['karten'][i]
+
+
+def test_close_up_keeps_its_photo_and_its_corners_can_be_moved(setup):
+    """1.3.2: Die Nahaufnahme bleibt gespeichert; am PC lassen sich die Ecken der Karte darin anpassen"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    s.change_card(p, 1, {'variante': 'reverse'})
+    k = close_up(s, rec, lauf, p, 1, 9)
+    assert k['nah'] and k['nahQuad'] == [[0, 0], [0.3, 0], [0.3, 0.3], [0, 0.3]] and os.path.exists(s.ab.foto(p, k['nahFoto']))
+    assert not os.path.exists(s.ab.foto(p, 'nah1'))           # die hochgeladene Datei ist weg
+    q = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+    rec.pages.append([7])
+    assert s.set_quad(p, 1, q, nah=True) == {'i': 1}
+    k2 = s.ab.seiten[p]['karten'][1]
+    assert plan.chosen(k2)['id'] == 'sv1-7' and k2['nahQuad'] == q and k2['quad'] == k['quad']   # im Foto der Seite bleibt sie
+    assert k2['nah'] and k2['nahFoto'] == k['nahFoto'] and k2['variante'] == 'reverse'
+    with pytest.raises(app.Fehler, match='keine Nahaufnahme'):
+        s.set_quad(p, 0, q, nah=True)
+    k3 = close_up(s, rec, lauf, p, 1, 8)                      # noch einmal: die erste Nahaufnahme ist weg
+    assert k3['nahFoto'] != k['nahFoto'] and not os.path.exists(s.ab.foto(p, k['nahFoto']))
+    rec.pages.append([5])
+    s.set_quad(p, 1, [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]])   # im Foto der Seite neu: ohne Nahaufnahme
+    assert 'nahFoto' not in s.ab.seiten[p]['karten'][1] and not os.path.exists(s.ab.foto(p, k3['nahFoto']))
+    k4 = close_up(s, rec, lauf, p, 0, 6)
+    s.delete_card(p, 0)
+    assert not os.path.exists(s.ab.foto(p, k4['nahFoto']))
+    k5 = close_up(s, rec, lauf, p, 0, 4)
+    s.delete_page(p)
+    assert not os.path.exists(s.ab.foto(p, k5['nahFoto']))
+
+
+def test_close_up_never_hangs(tmp_path):
+    """Nach einem Neustart geht die Nahaufnahme weiter; fehlt ihr Foto oder ist die Seite schon im Sheet,
+    bleibt die Karte, wie sie war, und „Nahaufnahme wird erkannt …“ verschwindet"""
+    sheet, rec = FakeSheet(), FakeRecognizer()
+    s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
+    s.set_code(CODE)
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    for i in (0, 1):
+        s.photo(lauf, JPEG, seite=p, nah=i, anfrage=s.ask_phone(p, i)['id'])
+    os.remove(s.ab.foto(p, 'nah1'))
+    rec.pages.append([9])
+    s2 = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)   # Neustart vor der Erkennung
+    run_jobs(s2)
+    k0, k1 = s2.ab.seiten[p]['karten']
+    assert plan.chosen(k0)['id'] == 'sv1-9' and k0['nah'] and 'nahLaeuft' not in k0
+    assert plan.chosen(k1)['id'] == 'sv1-2' and 'nahLaeuft' not in k1
+    s2.delete_card(p, 1)
+    (p2,) = shoot(s2, rec, lauf, [3])
+    s2.photo(lauf, JPEG, seite=p2, nah=0, anfrage=s2.ask_phone(p2, 0)['id'])
+    s2.accept(p2)                                                    # übernommen, bevor die Nahaufnahme erkannt ist
+    rec.pages.append([8])
+    run_jobs(s2)
+    k = s2.ab.seiten[p2]['karten'][0]
+    assert s2.ab.seiten[p2]['status'] == 'uebernommen' and plan.chosen(k)['id'] == 'sv1-3' and 'nahLaeuft' not in k
 
 
 def test_phone_sees_requests_from_every_scan(setup):
@@ -421,6 +515,7 @@ def test_search_hits_get_the_similarity_of_the_card(setup):
     lauf = s.new_lauf('neu', name='S')['id']
     (p,) = shoot(s, rec, lauf, [1, 2])
     assert s.similar(p, 1, ['sv1-2', 'sv1-5', 'xy-1']) == {'werte': {'sv1-2': 0.5, 'sv1-5': 0.25}}
+    assert len(s.similar(p, 1, ['sv1-%d' % n for n in range(900)])['werte']) == 900   # viele Treffer: „Mehr anzeigen“
     assert all('vektor' not in k for k in s.page_detail(p)['karten'])
     del s.ab.seiten[p]['karten'][0]['vektor']               # Seite, die 1.3.0 erkannt hat
     assert s.similar(p, 0, ['sv1-1']) == {'werte': {}}
@@ -636,6 +731,11 @@ def test_phone_page_needs_the_key_and_a_valid_certificate(served, tmp_path):
     assert status == 200 and b'<html' in html
     assert phone(srv, tmp_path, 'POST', '/api/start', b'{}')[0] == 403
     assert phone(srv, tmp_path, 'POST', '/api/start', b'{}', key='falsch')[0] == 403
+    try:  # ohne Schlüssel liest der Scanner kein Foto (sonst wartete er hier auf 30 MB): 403, oder die Verbindung ist zu
+        status = phone(srv, tmp_path, 'POST', '/api/foto?lauf=x', b'abc', headers={'Content-Length': str(30 << 20)})[0]
+    except (ConnectionError, ssl.SSLError):
+        status = 403
+    assert status == 403
     status, data = phone(srv, tmp_path, 'POST', '/api/start', b'{}', key=key)
     assert status == 200 and json.loads(data)['verbunden'] is True
     status, data = phone(srv, tmp_path, 'POST', '/api/lauf', json.dumps({'art': 'neu', 'name': 'W'}).encode(), key=key)
@@ -676,5 +776,12 @@ def test_pc_page_only_for_this_pc(served):
     assert json.loads(data) == {'ok': True, 'i': 2}
     assert json.loads(pc(srv, 'POST', '/api/karteLoeschen', {'seite': p, 'i': 0})[1]) == {'ok': True}
     assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-2', 'sv1-5']
+    k = close_up(s, rec, lauf, p, 1, 9)
+    status, img = pc(srv, 'GET', '/bild/%s?nah=%s' % (p, k['nahFoto']))
+    assert status == 200 and img[:2] == b'\xff\xd8'                   # die Nahaufnahme als JPEG
+    assert pc(srv, 'GET', '/bild/%s?nah=roh' % p)[0] == 404           # nur Nahaufnahmen, die eine Karte nennt
+    rec.pages.append([3])
+    status, data = pc(srv, 'POST', '/api/nahUmriss', {'seite': p, 'i': 1, 'quad': [[0, 0], [1, 0], [1, 1], [0, 1]]})
+    assert json.loads(data) == {'ok': True, 'i': 1} and s.page_detail(p)['karten'][1]['gewaehlt']['id'] == 'sv1-3'
     status, data = pc(srv, 'POST', '/api/verbinden', {'code': 'Quatsch'})
     assert json.loads(data)['ok'] is False and 'Verbindungscode' in json.loads(data)['fehler']

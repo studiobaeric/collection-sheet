@@ -972,9 +972,6 @@ function seedImport(env) {
   env.ctx.ansichtNeuAufbauen();
   t.ok('Ansicht neu aufbauen: Meldung', /Ansicht neu aufgebaut/.test(env.ui.alerts[env.ui.alerts.length - 1]), env.ui.alerts);
   t.ok('Ansicht neu aufbauen: Zusatzspalte bleibt', view.getRange(5, 17).getValue() === 'Ordner');
-  env.ctx.apiPruefen();
-  const chk = env.values('API-Check');
-  t.ok('API prüfen läuft (Schritte 1 bis 14)', chk.length > 10 && chk.some(r => /^14\./.test(r[0])), chk.map(r => r[0]));
   t.ok('Sperre nie verschachtelt (gesamt)', env.lock.nested === 0, env.lock);
   env.promptResponse = 'https://script.google.com/macros/s/ABC/exec';
   env.ctx.webAppLinkAnzeigen();

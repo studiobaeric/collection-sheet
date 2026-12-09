@@ -1,6 +1,6 @@
 'use strict';
 /**
- * Tests für Code.gs (Datenmodell v2, Gruppen, Sammlungs-API, Preislauf, Web-App, API-Prüfung).
+ * Tests für Code.gs (Datenmodell v2, Gruppen, Sammlungs-API, Preislauf, Web-App).
  * Start: node test_core.js   (Exit-Code 1 bei Fehlern)
  */
 const H = require('./harness2');
@@ -540,7 +540,7 @@ t.section('Preislauf und Verlauf');
 }
 
 // ---------------------------------------------------------------------------
-t.section('getUiConfig / Web-App / onEdit / API-Prüfung');
+t.section('getUiConfig / Web-App / onEdit');
 {
   const env = setup();
   env.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'base', qty: 1, version: 'Snowflake' });
@@ -589,31 +589,6 @@ t.section('getUiConfig / Web-App / onEdit / API-Prüfung');
   env.ctx.applyRowHeights_ = orig;
   ok('onEdit H4 still adjusts row heights', heights === 1);
 
-  // API-Prüfung mit Attrappe
-  env.DB['de/sets/dpp'] = { id: 'dpp', name: 'DP Black Star Promos', cards: [{ id: 'dpp-DP16', localId: 'DP16', name: 'Pikachu' }, { id: 'dpp-DP01', localId: 'DP01', name: 'Turtwig' }] };
-  env.DB['en/sets/dpp'] = { id: 'dpp', name: 'DP Black Star Promos', abbreviation: { official: 'DPP' }, cards: [{ id: 'dpp-DP16', localId: 'DP16', name: 'Pikachu' }] };
-  env.DB['en/sets/hgss2'] = { id: 'hgss2', name: 'HS Unleashed', tcgOnline: 'UL', cards: [] };
-  env.DB['ja/sets'] = [{ id: 'SV1a', name: 'Triplet Beat' }];
-  env.DB['ja/sets/SV1a'] = { id: 'SV1a', cards: [{ id: 'SV1a-001', localId: '001', name: 'ピカチュウ' }] };
-  env.DB['ja/cards/SV1a-001'] = { id: 'SV1a-001', localId: '001', name: 'ピカチュウ', set: { name: 'Triplet Beat' } };
-  env.DB['en/sets'].push({ id: 'mep', name: 'MEP Black Star Promos' });
-  env.DB['en/sets/mep'] = { id: 'mep', name: 'MEP Black Star Promos', cards: [{ id: 'mep-001', localId: '001', name: 'X' }] };
-  threw = false;
-  try { env.ctx.apiPruefen(); } catch (e) { threw = e; }
-  ok('apiPruefen does not throw', !threw, threw && threw.message);
-  const chk = env.values('API-Check').map(r => r.join(' | '));
-  ok('steps 1-9 kept', ['1. ', '2. ', '3. ', '4. ', '5. ', '6. ', '7. ', '8. ', '9. '].every(p => chk.some(l => l.indexOf(p) === 0)), chk.slice(0, 5));
-  ok('step 10 Pikachu dpp', chk.some(l => /^10\. Pikachu in dpp \(de\) \| 1 Karten \| DP16 Pikachu/.test(l)), chk.filter(l => /^10/.test(l)));
-  ok('step 11 abbreviations', chk.some(l => /^11\. Set dpp \| abbreviation: \{"official":"DPP"\}/.test(l)) && chk.some(l => /^11\. Set hgss2 .*tcgOnline: "UL"/.test(l)) && chk.some(l => /^11\. Set me01 \| Set fehlt/.test(l)), chk.filter(l => /^11/.test(l)));
-  ok('step 12 promo numbers incl. mep', chk.some(l => /^12\. Promo dpp/.test(l)) && chk.some(l => /^12\. Promo mep/.test(l)), chk.filter(l => /^12/.test(l)));
-  ok('step 13 Japanese', chk.some(l => /^13\. \/ja\/sets \| 1 Sets/.test(l)) && chk.some(l => /^13\. \/ja\/cards\/SV1a-001 \| ja/.test(l)), chk.filter(l => /^13/.test(l)));
-  ok('step 14 Drive v3', chk.some(l => /^14\. .*vorhanden, v3/.test(l)), chk.filter(l => /^14/.test(l)));
-  const env2 = setup({ drive: false });
-  env2.ctx.apiPruefen();
-  ok('step 14 without Drive', env2.values('API-Check').some(r => /^14\./.test(r[0]) && r[1] === 'fehlt'));
-  const env3 = setup({ drive: 'v2' });
-  env3.ctx.apiPruefen();
-  ok('step 14 Drive v2', env3.values('API-Check').some(r => /^14\./.test(r[0]) && /v2/.test(r[1])));
 }
 
 // ---------------------------------------------------------------------------

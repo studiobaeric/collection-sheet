@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.3.1
+ *  Pokémon-Sammlung · Version 1.3.2
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -18,9 +18,8 @@
  *   6. Sammlung (Gruppen, -1/+1, Rückgängig, Bearbeiten, eigener Preis, Verknüpfen)
  *   7. Übersetzung und Set-Cache
  *   8. Preislauf und Wertverlauf
- *   9. API-Prüfung ("Beim Bau zu prüfen")
- *  10. Pokédex, Seltenheiten und Sortierung der Sammlung
- *  11. Dashboard (Kennzahlen und Knöpfe)
+ *   9. Pokédex, Seltenheiten und Sortierung der Sammlung
+ *  10. Dashboard (Kennzahlen und Knöpfe)
  *
  * Erste Schritte: in der Tabelle „Pokémon > Karten erfassen“ öffnen. Das richtet beim ersten Mal alles ein und legt
  * später fehlende Blätter oder den nächtlichen Preislauf wieder an (repairSetup_).
@@ -35,7 +34,7 @@
 const API = 'https://api.tcgdex.net/v2/';
 
 // Version dieses Codes (Releases auf GitHub, siehe Update.gs). Vorabversionen z. B. '1.1.0-beta.1'.
-const TOOL_VERSION = '1.3.1';
+const TOOL_VERSION = '1.3.2';
 
 const SHEETS = {
   dash: 'Dashboard',
@@ -46,7 +45,6 @@ const SHEETS = {
   tr: 'Übersetzung',
   hist: 'Verlauf',
   cardHist: 'Kartenverlauf',
-  check: 'API-Check',
   imports: 'Importe',
   proto: 'Import-Protokoll',
   dex: 'Pokédex',
@@ -220,14 +218,6 @@ function dateText_(x) {
   return Utilities.formatDate(d, tz_(), 'yyyy-MM-dd');
 }
 
-/** 'yyyy-MM-dd' (Text oder Datum) -> 'dd.MM.yyyy'; anderes bleibt, wie es ist. */
-function dmyText_(x) {
-  if (x == null || x === '') return '';
-  if (x instanceof Date) return isNaN(x.getTime()) ? '' : Utilities.formatDate(x, tz_(), 'dd.MM.yyyy');
-  const m = String(x).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
-  return m ? m[3] + '.' + m[2] + '.' + m[1] : String(x);
-}
-
 function todayText_() {
   return dateText_(new Date());
 }
@@ -308,10 +298,10 @@ function tmrDone_() {
   console.log(t.name + ' ' + (Date.now() - t.t0) + ' ms: ' + t.parts.join(', '));
 }
 
-function notify_(msg, title) {
+function notify_(msg) {
   Logger.log(msg);
   if (busyNotes_) busyNotes_.push(String(msg)); // die nächste Laufmeldung ersetzt sie gleich, notifyDone_ zeigt sie wieder
-  try { ss_().toast(msg, title || 'Pokémon', 10); } catch (e) { /* kein UI */ }
+  try { ss_().toast(msg, 'Pokémon', 10); } catch (e) { /* kein UI */ }
 }
 
 /** Hinweise (notify_), die während einer Laufmeldung kamen; notifyDone_ hängt sie an die Fertig-Meldung. */
@@ -993,11 +983,11 @@ function exemplareText_(rows) {
 }
 
 /** Datenzeilen nach Gruppenschlüssel: [{gkey, idx: [Zeilenindizes]}] in der Reihenfolge des ersten Auftretens. */
-function groupRows_(rows, skip) {
+function groupRows_(rows) {
   const byKey = {};
   const list = [];
   rows.forEach(function (r, i) {
-    if (!isDataRow_(r) || (skip && skip[i])) return;
+    if (!isDataRow_(r)) return;
     const g = groupKey_(r);
     if (!byKey[g]) { byKey[g] = { gkey: g, idx: [] }; list.push(byKey[g]); }
     byKey[g].idx.push(i);
@@ -1919,8 +1909,8 @@ function setupSheets_(ss, keepControls, step) {
   try { prevName = ss.getActiveSheet().getName(); } catch (e) { prevName = ''; }
   step('Blätter anlegen');
   setupDataSheet_(ss);
-  setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7], true);
-  setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3], true);
+  setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7]);
+  setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3]);
   setupHistorySheet_(ss);
   setupCardHistSheet_(ss);
   setupImportSheets_(ss);
@@ -1938,7 +1928,7 @@ function setupSheets_(ss, keepControls, step) {
  */
 function setupFormulaSheets_(ss, keepControls, step) {
   step = step || function () {};
-  setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   setupRaritySheet_(ss);
   step('Sammlung aufbauen');
   withLock_(function () {
@@ -1982,9 +1972,9 @@ function repairSetup_() {
   }
 }
 
-/** Blätter, die die Einrichtung immer anlegt und die hier fehlen (API-Check, Einstellungen und Diagnose entstehen bei Bedarf). */
+/** Blätter, die die Einrichtung immer anlegt und die hier fehlen (Einstellungen und Diagnose entstehen bei Bedarf). */
 function missingToolSheets_() {
-  const later = [SHEETS.check, SHEETS.settings, 'Diagnose'];
+  const later = [SHEETS.settings, 'Diagnose'];
   const have = {};
   ss_().getSheets().forEach(function (sh) { have[sh.getName()] = true; });
   return toolSheetNames_().filter(function (n) { return !have[n] && later.indexOf(n) < 0; });
@@ -2150,12 +2140,13 @@ function applyDataFormats_(sh) {
   if (lastCol > NCOL) sh.getRange(2, NCOL + 1, rows, lastCol - NCOL).setNumberFormat('@');
 }
 
-function setupSimpleSheet_(ss, name, headers, textCols, hidden) {
+/** Verstecktes Blatt mit Kopfzeile, die Spalten textCols (0-basiert) als Text */
+function setupSimpleSheet_(ss, name, headers, textCols) {
   const sh = getOrCreateSheet_(ss, name);
   writeHeaders_(sh, headers);
   const rows = sh.getMaxRows() - 1;
   textCols.forEach(function (c) { sh.getRange(2, c + 1, rows, 1).setNumberFormat('@'); });
-  if (hidden) sh.hideSheet();
+  sh.hideSheet();
   return sh;
 }
 
@@ -2248,16 +2239,6 @@ function groupFormatRow_(width) {
 // Damit eine deutsche Tabelle die Formeln genauso liest: keine Zahlen mit Nachkommastellen, keine {…}-Listen, TEXT nur
 // mit „0“-Mustern, an Text nur ganze Zahlen hängen. Fehler bleiben sichtbar (kein IFERROR um alles).
 
-/** Blattnamen für die Formeln; der Formeltest setzt eigene ein. */
-function formulaSheets_(names) {
-  const out = {
-    data: SHEETS.data, groups: SHEETS.groups, cardHist: SHEETS.cardHist, dexIds: SHEETS.dexIds,
-    dexData: SHEETS.dexData, hist: SHEETS.hist, dexForms: SHEETS.dexForms, dex: SHEETS.dex
-  };
-  Object.keys(names || {}).forEach(function (k) { out[k] = names[k]; });
-  return out;
-}
-
 /** Bezug auf ein Blatt, immer in Anführungszeichen: 'Pokédex-Daten'!A2:A */
 function fref_(sheet, a1) {
   return "'" + String(sheet).replace(/'/g, "''") + "'!" + a1;
@@ -2310,7 +2291,7 @@ function listWithHint_(body, nameCol, hint) {
     'IF(ISERROR(INDEX(lst, 1, ' + nameCol + ')), ' + hint + ', IFERROR(lst, ""))');
 }
 
-/** 'yyyy-MM-dd…' -> 'dd.MM.yyyy' wie dmyText_ (anderer Text bleibt). */
+/** 'yyyy-MM-dd…' -> 'dd.MM.yyyy' (anderer Text bleibt). */
 function ymdToDmyFormula_(x) {
   return 'REGEXREPLACE(' + x + ', "^\\s*(\\d{4})-(\\d{2})-(\\d{2}).*$", "$3.$2.$1")';
 }
@@ -2344,12 +2325,12 @@ function joinPerGroupPairs_(p, src, pieceExpr, pivotExpr, sep, out) {
 
 /**
  * Formel des Blatts Gruppen (A2): je Karte + Variante + Sonderversion eine Zeile mit den Spalten aus GROUP_HEADERS,
- * dahinter die gezeigten Zusatzspalten. extras: [{name, col}] (col: Spalte in Daten, 1-basiert, 0 = fehlt); names: formulaSheets_.
+ * dahinter die gezeigten Zusatzspalten. extras: [{name, col}] (col: Spalte in Daten, 1-basiert, 0 = fehlt).
  * Rechnet dasselbe wie bis 1.1.3 das Skript; die Reihenfolge der Zeilen ist egal (die Sammlung sortiert selbst).
  * Zusatzspalten mit mehreren Werten nennen sie alphabetisch.
  */
-function groupsFormula_(extras, names) {
-  const n = formulaSheets_(names);
+function groupsFormula_(extras) {
+  const n = SHEETS;
   extras = extras || [];
   let width = NCOL;
   extras.forEach(function (x) { if (x.col > 0) width = Math.max(width, x.col); });
@@ -2500,8 +2481,8 @@ function groupsFormula_(extras, names) {
  * Gruppen mit Exemplaren. Eine Karte mit mehreren Nummern („25 644“) zählt bei jeder: SPLIT legt die Nummern in
  * Spalten, MMULT schreibt Anzahl und Wert in dieselbe Form, TOCOL macht daraus eine lange Liste, QUERY zählt je Nummer.
  */
-function dexStatsFormula_(names) {
-  const n = formulaSheets_(names);
+function dexStatsFormula_() {
+  const n = SHEETS;
   const g = function (h) { return gref_(n, h); };
   const fms = fref_(n.dexForms, 'A2:I');
   const pairs = [
@@ -2531,8 +2512,8 @@ function dexStatsFormula_(names) {
  * nach Nummer und Form, gefiltert nach Status (B4), Generation (C4) und Suche (D4), ohne LAMBDA. „6“ findet alle Zeilen
  * von Glurak.
  */
-function dexListFormula_(names) {
-  const n = formulaSheets_(names);
+function dexListFormula_() {
+  const n = SHEETS;
   const d = function (a1) { return fref_(n.dexData, a1); };
   const pairs = [
     ['dat', 'SORT(FILTER(' + d('A2:M') + ', ' + d('A2:A') + '<>"", ' + d('K2:K') + '=1), 1, TRUE, 13, TRUE)'],
@@ -2554,8 +2535,8 @@ function dexListFormula_(names) {
  * Nummer), direkt aus Gruppen, sortiert wie die Sammlung nach Set. Bilder per IMAGE über die ganze Spalte (ohne MAP).
  * Formen (#55): Eine Art zeigt alle ihre Karten, eine Form nur ihre, die Grundform dazu die der ausgeblendeten Formen.
  */
-function dexCardFormula_(names) {
-  const n = formulaSheets_(names);
+function dexCardFormula_() {
+  const n = SHEETS;
   const d = function (a1) { return fref_(n.dexData, a1); };
   const g = function (h) { return gref_(n, h); };
   const c = function (h) { return 'CHOOSECOLS(srt, ' + GCOL[h] + ')'; };
@@ -2594,8 +2575,8 @@ function dmyFormula_(x, short) {
  * bisher: R2 Wertverlauf, R93:R94 Pokédex-Balken, T10 dessen Maximum. Texte mit Beträgen setzen die Formeln aus
  * ganzen Zahlen zusammen („1.234,50 €“), weil TEXT mit Kommamustern in einer deutschen Tabelle anders rechnet.
  */
-function dashFormulas_(names) {
-  const n = formulaSheets_(names);
+function dashFormulas_() {
+  const n = SHEETS;
   const g = function (h) { return gref_(n, h); };
   // wie das Blatt Pokédex: die sichtbaren Zeilen (Arten und eingeblendete Formen, #55)
   const own = 'SUMPRODUCT((' + fref_(n.dexData, 'K2:K') + '=1)*(' + fref_(n.dexData, 'F2:F') + '>0))';
@@ -2757,7 +2738,7 @@ function planDex_(st, look, card) {
   const want = dexMapOf_(storeLiveRows_(st).filter(function (r) { return isDataRow_(r) && heads[dexKey_(groupKey_(r))]; }), look.dexIds,
     dexFormCtx_(look));
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   let vals;
   try { vals = sh.getRange('A:E').getValues(); } catch (e) { ensureCols_(sh, 5); vals = sh.getRange('A:E').getValues(); }
   const rowA = {}, rowD = {};
@@ -2967,13 +2948,13 @@ function setupViewSheet_(ss, keepControls) {
 
 /**
  * Die eine Formel der Sammlungsansicht: liest das Blatt Gruppen, filtert, sortiert und gibt die Tabelle aus.
- * nExtras = Anzahl der gezeigten Zusatzspalten (Gruppen-Spalten nach GROUP_HEADERS); names: formulaSheets_.
+ * nExtras = Anzahl der gezeigten Zusatzspalten (Gruppen-Spalten nach GROUP_HEADERS).
  * Ohne LAMBDA (#39 V2): Alle Schritte rechnen über ganze Spalten. Mehrere Suchwörter ergeben eine Matrix
  * Einträge × Wörter, MMULT zählt je Eintrag die passenden Wörter. Anzeige, Wert und Suchtext kommen fertig aus
  * den Hilfsspalten von Gruppen (groupsFormula_).
  */
-function viewFormula_(nExtras, names) {
-  const sn = formulaSheets_(names);
+function viewFormula_(nExtras) {
+  const sn = SHEETS;
   const n = Math.max(0, Math.floor(Number(nExtras) || 0));
   const w = GROUP_HEADERS.length + n;
   const zc = w + 1, mc = w + 2;
@@ -3444,11 +3425,13 @@ function splitNameNumber_(name, number) {
  * Treffer fertig machen: die Details aller Kandidaten in einer Runde (#38 S2). Bei englischen Treffern holt dieselbe
  * Runde die IDs auch deutsch (gibt es die Karte auf Deutsch, ist sie kein Ersatz), bei deutschen ohne Bild die
  * englischen Daten fürs Bild. Fehlt einer deutschen Karte danach noch der Preis, holt eine Runde mehr die englischen.
+ * Mehr als MAX_CANDIDATES: keine Details, die letzte Notiz bittet um Nummer oder Set; cands (Kurzform) nimmt der
+ * Kartenscanner, er zeigt sie nach Ähnlichkeit zum Foto und holt die Details mit diesem Ablauf stückweise (1.3.2).
  */
 function* finishFlow_(lang, cands, notes, inputName, enNote, sets) {
   if (cands.length > MAX_CANDIDATES) {
     notes.push(cands.length + ' Treffer – bitte Nummer oder Set ergänzen.');
-    return { stage: lang, tooMany: cands.length, cards: [], notes: notes, inputName: inputName };
+    return { stage: lang, tooMany: cands.length, cands: cands, cards: [], notes: notes, inputName: inputName };
   }
   const need = cands.map(function (c) { return ['card', lang, c.id]; });
   const other = {}; // Kandidat -> Stelle der Antwort in der anderen Sprache
@@ -3642,7 +3625,8 @@ function searchJs_() {
       Object.keys(vals).map(function (k) { return 'var ' + k + ' = ' + JSON.stringify(vals[k]) + ';\n'; }).join('') +
       Object.keys(res).map(function (k) { return 'var ' + k + ' = ' + String(res[k]) + ';\n'; }).join('') +
       fns.map(String).join('\n') +
-      '\nreturn { search: searchFlow_, card: cardFlow_, setNumber: setNumberFlow_, url: needUrl_, sets: setsOf_, split: splitNameNumber_ };\n})()';
+      '\nreturn { search: searchFlow_, card: cardFlow_, setNumber: setNumberFlow_, finish: finishFlow_, url: needUrl_, sets: setsOf_, ' +
+      'split: splitNameNumber_ };\n})()';
     // nur, wenn der Quelltext wirklich so ankommt (z. B. kein „</script>“ darin, das die Seite abschneiden würde)
     return /<\/script/i.test(src) || fns.some(function (f) { return String(f).indexOf(f.name) < 0; }) ? 'null' : src;
   } catch (e) {
@@ -4744,7 +4728,7 @@ function editEntry(eid, changes, qty, cards) {
       const c = extraCols[String(name).trim()];
       if (c != null) next[c] = extras[name] == null ? '' : String(extras[name]).trim();
     });
-    const formOut = forms ? editForms_(st, src, forms, look) : null;
+    const formOut = forms ? editForms_(src, forms, look) : null;
     const changed = next.some(function (v, c) { return c !== COL.changed && String(v) !== String(src[c]); });
     if (!changed) {
       const res0 = { ok: true, eid: String(src[COL.eid]), gkey: groupKey_(src) };
@@ -4800,7 +4784,7 @@ function editEntry(eid, changes, qty, cards) {
  * Pokédex-Nummern E nachtragen, damit Blatt Pokédex und Dashboard gleich mitzählen. Nur Kennungen, die zu den
  * Pokémon der Karte passen und die es gibt. Innerhalb der Sperre. -> die Kennungen der Karte danach
  */
-function editForms_(st, src, forms, look) {
+function editForms_(src, forms, look) {
   const fx = dexFormCtx_(look);
   const nums = dexOfRow_(src, look.dexIds);
   const keep = forms.filter(function (t) {
@@ -5392,7 +5376,7 @@ function keepForeignSheet_(ss, name, headers) {
 
 function setupCardHistSheet_(ss) {
   keepForeignSheet_(ss, SHEETS.cardHist, CARD_HIST_HEADERS);
-  return setupSimpleSheet_(ss, SHEETS.cardHist, CARD_HIST_HEADERS, [0, 1, 2, 4, 6, 8, 9], true);
+  return setupSimpleSheet_(ss, SHEETS.cardHist, CARD_HIST_HEADERS, [0, 1, 2, 4, 6, 8, 9]);
 }
 
 /**
@@ -5507,208 +5491,7 @@ function groupChanges_(rows, refs, ordered) {
 }
 
 // ---------------------------------------------------------------------------
-// 9. API-Prüfung: beantwortet die Punkte aus „Beim Bau zu prüfen"
-// ---------------------------------------------------------------------------
-
-// Nur noch im Apps-Script-Editor aufrufbar, nicht im Menü (#36 B4)
-function apiPruefen() {
-  const ss = ss_();
-  const sh = getOrCreateSheet_(ss, SHEETS.check);
-  sh.clear();
-  const out = [['Prüfpunkt', 'Ergebnis', 'Details']];
-  function add(a, b, c) { out.push([a, String(b), typeof c === 'string' ? c : JSON.stringify(c)]); }
-  function step(label, fn) { try { fn(); } catch (e) { add(label, 'FEHLER', e.message); } }
-
-  step('1. Preise bei deutschen Karten', function () {
-    const ids = ['swsh3-136', 'sv03.5-006', 'base1-4'];
-    ids.forEach(function (id) {
-      const de = fetchJson_(apiUrl_('de', 'cards/' + id));
-      const en = fetchJson_(apiUrl_('en', 'cards/' + id));
-      const cmDe = cardmarket_(de), cmEn = cardmarket_(en);
-      add('1. pricing in /de/cards/' + id, de ? (cmDe ? 'ja' : 'nein') : 'Karte fehlt auf Deutsch',
-        { de: cmDe ? { trend: cmDe.trend, 'trend-holo': cmDe['trend-holo'], updated: cmDe.updated } : null,
-          en: cmEn ? { trend: cmEn.trend, 'trend-holo': cmEn['trend-holo'], updated: cmEn.updated } : null });
-    });
-  });
-
-  step('2. trend-holo = Reverse Holo?', function () {
-    const set = fetchJson_(apiUrl_('de', 'sets/swsh3')) || fetchJson_(apiUrl_('en', 'sets/swsh3'));
-    const briefs = (set && set.cards || []).slice(0, 15);
-    const det = fetchAllJson_(briefs.map(function (b) { return apiUrl_('en', 'cards/' + b.id); }));
-    let shown = 0;
-    det.forEach(function (d) {
-      if (!d.ok || shown >= 3) return;
-      const c = d.data, v = c.variants || {}, cm = cardmarket_(c);
-      if (v.normal && v.reverse && cm) {
-        shown++;
-        add('2. ' + c.id + ' ' + c.name, 'manuell mit Cardmarket vergleichen',
-          'trend (Normal) = ' + cm.trend + ' / trend-holo (Reverse?) = ' + cm['trend-holo'] + ' / avg = ' + cm.avg + ' / avg-holo = ' + cm['avg-holo']);
-      }
-    });
-    if (!shown) add('2. trend-holo', 'keine passende Karte gefunden', '');
-  });
-
-  step('3. Deutsche Daten bei alten Sets', function () {
-    ['base1', 'base2', 'neo1', 'ex1', 'dp1', 'bw1', 'xy1', 'sm1'].forEach(function (id) {
-      const de = fetchJson_(apiUrl_('de', 'sets/' + id));
-      const en = fetchJson_(apiUrl_('en', 'sets/' + id));
-      const deCards = de && de.cards || [], enCards = en && en.cards || [];
-      const deImg = deCards.filter(function (c) { return c.image; }).length;
-      add('3. Set ' + id, de ? (deCards.length + ' de / ' + enCards.length + ' en Karten') : 'Set fehlt auf Deutsch',
-        'de mit Bild: ' + deImg + (de ? ', Name de: ' + de.name : '') + (en ? ', Name en: ' + en.name : '') +
-        (de && de.releaseDate ? ', Datum: ' + de.releaseDate : ''));
-    });
-  });
-
-  step('4. localId-Formate und Filter', function () {
-    const sets = fetchJson_(apiUrl_('en', 'sets')) || [];
-    const pick = ['base1', 'swsh3'];
-    sets.forEach(function (s) { if (/tg|gg|sv03\.5|svp|swshp/i.test(s.id) && pick.length < 8) pick.push(s.id); });
-    pick.forEach(function (id) {
-      const s = fetchJson_(apiUrl_('en', 'sets/' + id));
-      if (!s) return;
-      const ids = (s.cards || []).map(function (c) { return c.localId; });
-      add('4. localIds ' + id, ids.length + ' Karten', ids.slice(0, 6).concat(['…']).concat(ids.slice(-3)).join(', '));
-    });
-    const a = fetchJson_(apiUrl_('de', 'cards', { name: 'Pikachu', localId: '25' })) || [];
-    const b = fetchJson_(apiUrl_('de', 'cards', { name: 'Pikachu', localId: 'eq:25' })) || [];
-    const c = fetchJson_(apiUrl_('de', 'cards', { name: 'Pikachu' })) || [];
-    const d = fetchJson_(apiUrl_('de', 'cards', { name: 'pikachu' })) || [];
-    add('4. Filter localId=25 / eq:25 / ohne', a.length + ' / ' + b.length + ' / ' + c.length,
-      'localId=25: ' + a.slice(0, 8).map(function (x) { return x.id; }).join(', '));
-    add('4. Namensfilter Groß/klein (Pikachu / pikachu)', c.length + ' / ' + d.length, '');
-  });
-
-  step('5. IDs de = en', function () {
-    const deSets = fetchJson_(apiUrl_('de', 'sets')) || [];
-    const enSets = fetchJson_(apiUrl_('en', 'sets')) || [];
-    const enIds = {};
-    enSets.forEach(function (s) { enIds[s.id] = true; });
-    const onlyDe = deSets.filter(function (s) { return !enIds[s.id]; }).map(function (s) { return s.id; });
-    add('5. Set-IDs nur auf Deutsch', onlyDe.length + ' von ' + deSets.length, onlyDe.slice(0, 20).join(', '));
-  });
-
-  step('6. Größe der Kartenlisten', function () {
-    ['de', 'en'].forEach(function (lang) {
-      const t = Date.now();
-      const res = UrlFetchApp.fetch(apiUrl_(lang, 'cards'), { muteHttpExceptions: true });
-      const txt = res.getContentText('UTF-8');
-      let n = 0;
-      try { n = JSON.parse(txt).length; } catch (e) { n = 'kein JSON'; }
-      add('6. /' + lang + '/cards', n + ' Karten', Math.round(txt.length / 1024) + ' KB, ' + (Date.now() - t) + ' ms, HTTP ' + res.getResponseCode());
-    });
-  });
-
-  step('8. UrlFetch-Kontingent', function () {
-    add('8. UrlFetch-Kontingent', 'nicht abfragbar', 'Laut Google-Doku 20.000 Abrufe/Tag für private Konten: https://developers.google.com/apps-script/guides/services/quotas');
-  });
-
-  add('7. IMAGE() mit WebP', 'manuell: siehe Bilder unten', 'Links WebP, rechts PNG. Wenn links leer ist, kann IMAGE() kein WebP.');
-  add('9. onEdit aus der Sheets-App', 'manuell', 'Am Handy in der Sheets-App „Bilder zeigen" umschalten und prüfen, ob die Zeilen höher werden.');
-
-  // Punkte fürs Import-Werkzeug
-  step('10. Snowflake / Cardmarket-Versionen', function () {
-    ['dpp', 'hgss1'].forEach(function (id) {
-      ['de', 'en'].forEach(function (lang) {
-        const s = fetchJson_(apiUrl_(lang, 'sets/' + id));
-        if (!s) { add('10. Pikachu in ' + id + ' (' + lang + ')', 'Set fehlt', ''); return; }
-        const hits = (s.cards || []).filter(function (c) { return /pikachu/i.test(String(c.name || '')); });
-        add('10. Pikachu in ' + id + ' (' + lang + ')', hits.length + ' Karten',
-          hits.map(function (c) { return c.localId + ' ' + c.name + ' (' + c.id + ')'; }).join(', '));
-      });
-    });
-  });
-
-  step('11. Set-Kürzel', function () {
-    ['sv03.5', 'ex11', 'hgss2', 'dpp', 'hgssp', 'me01'].forEach(function (id) {
-      const en = fetchJson_(apiUrl_('en', 'sets/' + id));
-      const de = fetchJson_(apiUrl_('de', 'sets/' + id));
-      if (!en && !de) { add('11. Set ' + id, 'Set fehlt', ''); return; }
-      const s = en || de;
-      add('11. Set ' + id, 'abbreviation: ' + JSON.stringify(s.abbreviation === undefined ? null : s.abbreviation) +
-        ', tcgOnline: ' + JSON.stringify(s.tcgOnline === undefined ? null : s.tcgOnline),
-        'Name de: ' + (de ? de.name : '-') + ', Name en: ' + (en ? en.name : '-'));
-    });
-  });
-
-  step('12. Promo-Nummern', function () {
-    const ids = ['dpp', 'hgssp'];
-    const sets = fetchJson_(apiUrl_('en', 'sets')) || [];
-    sets.forEach(function (s) {
-      const sid = String(s.id || '');
-      if ((/^mep/i.test(sid) || /MEP/.test(String(s.name || ''))) && ids.indexOf(sid) < 0) ids.push(sid);
-    });
-    ids.forEach(function (id) {
-      const s = fetchJson_(apiUrl_('en', 'sets/' + id)) || fetchJson_(apiUrl_('de', 'sets/' + id));
-      if (!s) { add('12. Promo ' + id, 'Set fehlt', ''); return; }
-      const lids = (s.cards || []).map(function (c) { return c.localId; });
-      add('12. Promo ' + id + ' (' + (s.name || '') + ')', lids.length + ' Karten',
-        'erste: ' + lids.slice(0, 8).join(', ') + ' / letzte: ' + lids.slice(-8).join(', '));
-    });
-  });
-
-  step('13. Japanische Daten', function () {
-    const sets = fetchJson_(apiUrl_('ja', 'sets'));
-    const list = Array.isArray(sets) ? sets : [];
-    add('13. /ja/sets', sets ? list.length + ' Sets' : 'nicht vorhanden', list.slice(0, 5).map(function (s) { return s.id + ' ' + s.name; }).join(', '));
-    let cardId = '';
-    for (let i = 0; i < list.length && !cardId && i < 3; i++) {
-      const s = fetchJson_(apiUrl_('ja', 'sets/' + encodeURIComponent(list[i].id)));
-      if (s && s.cards && s.cards.length) cardId = s.cards[0].id;
-    }
-    if (!cardId) { add('13. /ja/cards', 'keine Karte gefunden', ''); return; }
-    const c = fetchJson_(apiUrl_('ja', 'cards/' + encodeURIComponent(cardId)));
-    add('13. /ja/cards/' + cardId, c ? 'ja' : 'nicht gefunden',
-      c ? { name: c.name, localId: c.localId, set: c.set && c.set.name, pricing: c.pricing ? Object.keys(c.pricing) : null } : '');
-  });
-
-  step('14. Drive-API für .xlsx', function () {
-    const has = typeof Drive !== 'undefined';
-    let ver = '';
-    if (has) ver = Drive.Files && typeof Drive.Files.create === 'function' ? 'v3' : 'v2';
-    add('14. Drive-API (Dienst „Drive“)', has ? 'vorhanden, ' + ver : 'fehlt',
-      has ? 'xlsx-Dateien können umgewandelt werden.' : 'Für .xlsx-Dateien im Apps-Script-Editor links unter „Dienste“ die „Drive API“ hinzufügen.');
-  });
-
-  step('15. Pokédex-Nummern (dexId)', function () {
-    const ids = ['base1-4', 'swsh3-136', 'sv03.5-006', 'swsh3-170'];
-    const tag = fetchJson_(apiUrl_('en', 'cards', { name: 'Pikachu & Zekrom' })) || [];
-    if (tag.length) ids.push(String(tag[0].id));
-    ids.forEach(function (id) {
-      const c = fetchJson_(apiUrl_('de', 'cards/' + encodeURIComponent(id))) || fetchJson_(apiUrl_('en', 'cards/' + encodeURIComponent(id)));
-      if (!c) { add('15. dexId ' + id, 'Karte fehlt', ''); return; }
-      add('15. dexId ' + id + ' ' + c.name, JSON.stringify(c.dexId === undefined ? null : c.dexId),
-        'Kartentyp: ' + c.category + ', Seltenheit: ' + c.rarity + ', aus dem Namen: ' + JSON.stringify(dexFromName_(c.name)));
-    });
-  });
-
-  step('16. Seltenheiten bei tcgdex', function () {
-    const ranks = rarityRanks_();
-    ['de', 'en'].forEach(function (lang) {
-      const list = fetchJson_(apiUrl_(lang, 'rarities')) || [];
-      const unknown = list.filter(function (x) { return !(rarityKey_(x) in ranks); });
-      add('16. /' + lang + '/rarities', list.length + ' Seltenheiten, ' + unknown.length + ' nicht im Blatt „' + SHEETS.rarity + '“',
-        'neu: ' + unknown.join(' | ') + ' / alle: ' + list.join(' | '));
-    });
-  });
-
-  sh.getRange(1, 1, out.length, 3).setValues(out);
-  sh.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#f1f3f4');
-  const imgRow = out.length + 2;
-  sh.getRange(imgRow, 1).setValue('Bildtest');
-  sh.getRange(imgRow, 2).setFormula('=IMAGE("https://assets.tcgdex.net/de/swsh/swsh3/136/low.webp")');
-  sh.getRange(imgRow, 3).setFormula('=IMAGE("https://assets.tcgdex.net/de/swsh/swsh3/136/low.png")');
-  sh.setRowHeight(imgRow, 120);
-  sh.setColumnWidth(1, 300);
-  sh.setColumnWidth(2, 260);
-  sh.setColumnWidth(3, 600);
-  sh.getRange(1, 1, out.length, 3).setWrap(true).setVerticalAlignment('top');
-  ss.setActiveSheet(sh);
-  notify_('API-Prüfung fertig, Ergebnisse im Blatt „' + SHEETS.check + '".');
-}
-
-// ---------------------------------------------------------------------------
-// 10. Pokédex, Seltenheiten und Sortierung der Sammlung
+// 9. Pokédex, Seltenheiten und Sortierung der Sammlung
 // ---------------------------------------------------------------------------
 //
 // Pokédex-Nummern: tcgdex liefert sie als `dexId` (Liste) nur in der vollen Karte. Das Skript merkt sie sich
@@ -5751,16 +5534,6 @@ const RARITY_SEED = [
   ['Mega Hyper Rare', 9], ['Schwarz-Weiß Selten', 9], ['Black White Rare', 9],
   ['Promo', ''], ['Klassische Kollektion', ''], ['Classic Collection', ''], ['Keine', ''], ['None', '']
 ];
-// Sortierungen der Sammlung in Seitenleiste und Web-App; desc = Standardrichtung beim Auswählen
-const COLL_SORTS = {
-  set: { label: 'Set', desc: false },
-  dex: { label: 'Pokédex-Nr.', desc: false },
-  rarity: { label: 'Seltenheit', desc: true },
-  name: { label: 'Name', desc: false },
-  price: { label: 'Preis', desc: true },
-  added: { label: 'Neueste', desc: true }
-};
-
 // Namen aller Pokémon nach Pokédex-Nummer (Quelle: PokeAPI, pokemon_species_names), durch | getrennt
 const DEX_NAMES_DE = [
   'Bisasam|Bisaknosp|Bisaflor|Glumanda|Glutexo|Glurak|Schiggy|Schillok|Turtok|Raupy|Safcon|Smettbo|Hornliu|',
@@ -6059,7 +5832,7 @@ function storeDexIds_(map) {
   const ids = Object.keys(map || {}).filter(function (id) { return id && Array.isArray(map[id]); });
   if (!ids.length) return 0;
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   const last = Math.max(1, sh.getLastRow());
   const old = last >= 2 ? sh.getRange(2, 1, last - 1, 2).getValues() : [];
   const rowOf = {};
@@ -6119,10 +5892,10 @@ function dexMapOf_(rows, cache, fx) {
  * Beim Speichern einzelner Karten trägt planDex_ nur deren Einträge nach. Innerhalb der Sperre.
  * -> Anzahl geänderter Einträge
  */
-function syncDexMap_(rows, cache) {
+function syncDexMap_(rows) {
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
-  const want = dexMapOf_(rows || [], cache || loadDexIds_());
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
+  const want = dexMapOf_(rows || [], loadDexIds_());
   const last = sh.getLastRow();
   const old = last >= 2 && sh.getMaxColumns() >= 5 ? sh.getRange(2, 4, last - 1, 2).getValues() : [];
   const have = {};
@@ -6245,8 +6018,8 @@ function setupPokedexDataSheet_(ss) {
  * Formel in Pokédex-Daten K2 (#55): 1 = die Zeile steht im Pokédex. Eine Art, solange keine ihrer Formen eingeblendet
  * ist; eine Form, wenn Pokédex-Formen sie sichtbar nennt (die Grundform, sobald eine andere Form der Art sichtbar ist).
  */
-function dexVisibleFormula_(names) {
-  const n = formulaSheets_(names);
+function dexVisibleFormula_() {
+  const n = SHEETS;
   const f = fref_(n.dexForms, 'A2:H');
   return '=ARRAYFORMULA(IF(A2:A="", "", IF(J2:J="", IFERROR(1-VLOOKUP(I2:I & "_1", ' + f + ', 8, FALSE), 1), ' +
     'IFERROR(VLOOKUP(I2:I, ' + f + ', 8, FALSE), 0))))';
@@ -6651,8 +6424,8 @@ function refreshDexForms_(force) {
  * sichtbar, wenn ihre Gruppe angehakt ist, die Grundform, wenn eine andere Form ihrer Art sichtbar ist. „Zählt zu“: die
  * Zeile, zu der Karten dieser Form zählen (die Form selbst, sonst die Grundform „6_1“, sonst die Art „6“).
  */
-function dexFormsFormula_(names) {
-  const n = formulaSheets_(names);
+function dexFormsFormula_() {
+  const n = SHEETS;
   const f = function (a1) { return fref_(n.dexForms, a1); };
   const pairs = [
     ['tok', f('A2:A')],
@@ -6777,7 +6550,7 @@ function dexTokensOfRow_(r, cache, fx) {
  */
 function setDexManual_(key, tokens) {
   const ss = ss_();
-  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6], true);
+  const sh = ss.getSheetByName(SHEETS.dexIds) || setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
   ensureCols_(sh, 7);
   const last = sh.getLastRow();
   const vals = last >= 2 ? sh.getRange(2, 6, last - 1, 2).getValues() : [];
@@ -6895,7 +6668,7 @@ function syncRarities_(rows) {
 }
 
 // ---------------------------------------------------------------------------
-// 11. Dashboard: Kennzahlen und Knöpfe
+// 10. Dashboard: Kennzahlen und Knöpfe
 // ---------------------------------------------------------------------------
 // Ein Blatt ganz vorne mit vier Kacheln (Gesamtwert, Karten, Pokédex, Wertverlauf) und Bild-Knöpfen. Die Knöpfe sind
 // Bilder mit zugewiesener Funktion (Sheet.insertImage + assignScript), die Einrichtung legt sie selbst an. Die Bilder

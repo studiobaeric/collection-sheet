@@ -17,7 +17,7 @@ import numpy as np
 
 from . import build_index, daten, vision
 
-VERSION = '1.3.1'
+VERSION = '1.3.2'
 
 MAX_PX = 3000   # wie SCAN_MAX_PX in src/Ui.html
 TOP = 10        # die App zeigt 3; so sieht die Auswertung, wie knapp die richtige Karte verfehlt wurde

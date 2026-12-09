@@ -8,6 +8,14 @@
 
 const isDate = v => Object.prototype.toString.call(v) === '[object Date]';
 
+/** 'yyyy-MM-dd' (Text oder Datum) -> 'dd.MM.yyyy', anderes bleibt (bis 1.3.1 dmyText_ in Code.gs; die Formel: ymdToDmyFormula_) */
+function dmyText(c, x) {
+  if (x == null || x === '') return '';
+  if (isDate(x)) return isNaN(x.getTime()) ? '' : c.Utilities.formatDate(x, c.tz_(), 'dd.MM.yyyy');
+  const m = String(x).trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m ? m[3] + '.' + m[2] + '.' + m[1] : String(x);
+}
+
 /** Eine Zeile wie früher im Blatt Gruppen (ohne Pokédex-Nr.), dahinter die Zusatzspalten in Reihenfolge der Zeilen. */
 function groupRow(env, gkey, rows, dHeaders, extras, refs) {
   const COL = env.run('COL');
@@ -37,12 +45,12 @@ function groupRow(env, gkey, rows, dHeaders, extras, refs) {
     String(p[COL.name] || '') + (version ? ' · ' + version : ''), String(p[COL.nameEn] || ''), String(p[COL.source] || ''),
     String(p[COL.variant] || ''), c.exemplareText_(rows), count,
     gp.price == null ? '' : gp.price,
-    gp.manual ? 'manuell' + (gp.ownDate ? ' ' + c.dmyText_(gp.ownDate) : '') : gp.date,
+    gp.manual ? 'manuell' + (gp.ownDate ? ' ' + dmyText(c, gp.ownDate) : '') : gp.date,
     String(first(COL.img) || ''), String(p[COL.rarity] || ''), String(p[COL.category] || ''), String(p[COL.illustrator] || ''),
     maxDate(COL.added), maxDate(COL.changed), p[COL.numSort] === '' || p[COL.numSort] == null ? '' : Number(p[COL.numSort]) || ''
   ];
   const ch = gp.manual ? null : (c.groupChanges_(rows, refs) || {})[VIEW_CHANGE_DAYS];
-  out.push(ch ? ch.eur : '', ch && ch.pct != null ? ch.pct / 100 : '', ch && ch.since ? c.dmyText_(ch.since) : '');
+  out.push(ch ? ch.eur : '', ch && ch.pct != null ? ch.pct / 100 : '', ch && ch.since ? dmyText(c, ch.since) : '');
   const name = out[GCOL['Name'] - 1], nr = out[GCOL['Nummer'] - 1], price = out[GCOL['Preis (EUR)'] - 1];
   out.push(
     [name, out[GCOL['Name englisch'] - 1], out[GCOL['Illustrator'] - 1]].join('\n'),

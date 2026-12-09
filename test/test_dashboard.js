@@ -220,7 +220,7 @@ t.section('Wertverlauf und Preislauf');
   history(env, []);
   env.ctx.preiseJetztAktualisieren();
   const total = env.ctx.collectionValue_(env.ctx.readData_(env.sheet('Daten'))).total;
-  eq('nach dem Preislauf: Preise vom heute', cell(env, 'C3'), 'Preise vom ' + env.ctx.dmyText_(today(env)));
+  eq('nach dem Preislauf: Preise vom heute', cell(env, 'C3'), 'Preise vom ' + today(env).split('-').reverse().join('.'));
   eq('heutiger Wert im Wertverlauf', dash(env).getRange('R2').getValue(), total);
 }
 
@@ -261,7 +261,7 @@ t.section('Knöpfe beim erneuten Aufbau');
   env.ctx.ansichtNeuAufbauen();
   eq('Ansicht neu aufbauen: Meldung ohne Ladefehler', env.ui.alerts.slice(-1)[0], 'Ansicht neu aufgebaut.');
   // verschoben, Funktion geändert, eigenes Bild, doppelter und unbekannter Knopf
-  before[0].setAnchorCell(sh.getRange('A30')).setWidth(10).assignScript('apiPruefen');
+  before[0].setAnchorCell(sh.getRange('A30')).setWidth(10).assignScript('zumDashboard');
   const own = sh.insertImage('https://example.com/pikachu.png', 2, 25);
   own.setAltTextDescription('Mein Pikachu');
   const dup = sh.insertImage('https://example.com/x.png', 3, 25);
