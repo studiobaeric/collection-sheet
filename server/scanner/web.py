@@ -100,11 +100,18 @@ class Handler(BaseHTTPRequestHandler):
         return self._send(404, b'Nicht gefunden', 'text/plain')
 
     def _photo(self, page_id):
-        """Foto einer Seite (vor der Erkennung das Rohfoto); ?b=PIXEL verkleinert die lange Seite (Vorschaubilder)"""
+        """Foto einer Seite (vor der Erkennung das Rohfoto), ?nah=ID die Nahaufnahme einer Karte (ihr nahFoto);
+        ?b=PIXEL verkleinert die lange Seite (Vorschaubilder)"""
         ab = self.scanner.ab
-        if page_id not in ab.seiten:
+        page = ab.seiten.get(page_id)
+        if not page:
             return self._send(404, b'Nicht gefunden', 'text/plain')
-        path = next((p for p in (ab.foto(page_id), ab.foto(page_id, 'roh')) if os.path.exists(p)), None)
+        nah = self.query.get('nah')
+        if nah:  # nur Namen, die eine Karte der Seite nennt: sonst ließe sich jede Datei erfragen
+            paths = [ab.foto(page_id, nah)] if any(c.get('nahFoto') == nah for c in page.get('karten') or []) else []
+        else:
+            paths = [ab.foto(page_id), ab.foto(page_id, 'roh')]
+        path = next((p for p in paths if os.path.exists(p)), None)
         if not path:
             return self._send(404, b'Nicht gefunden', 'text/plain')
         with open(path, 'rb') as f:
@@ -211,6 +218,7 @@ def pc_handler(scanner, info):
             'beideBehalten': lambda d: s.keep_both(d['seite'], d['andere']),
             'handy': lambda d: s.ask_phone(d['seite'], d.get('karte')),
             'umriss': lambda d: s.set_quad(d['seite'], d.get('i'), d['quad']),
+            'nahUmriss': lambda d: s.set_quad(d['seite'], d['i'], d['quad'], nah=True),
             'karteLoeschen': lambda d: s.delete_card(d['seite'], d['i']),
             'faecher': lambda d: s.set_slots(d['seite'], d['faecher']),
             'abschluss': lambda d: s.closing(d['lauf']),

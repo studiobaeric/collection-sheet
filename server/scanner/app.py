@@ -330,6 +330,7 @@ class Scanner:
                     raise Fehler('Diese Seite gibt es nicht mehr.')
                 if page['status'] in ('senden', 'uebernommen'):
                     raise Fehler('Diese Seite ist schon im Sheet.')
+                self._drop_nah(page['id'], page.get('karten') or [])
                 page.update(status='erkennt', karten=[], fehler='', aenderung=page.get('aenderung', 0) + 1,
                             foto=page.get('foto', 0) + 1)
                 try:
@@ -360,6 +361,7 @@ class Scanner:
                 raise Fehler('Diese Seite ist schon im Sheet.')
             page['status'] = 'verworfen'
             self.ab.save_seite(page)
+            self._drop_nah(page_id, page.get('karten') or [])
             for f in ('', 'roh'):
                 try:
                     os.remove(self.ab.foto(page_id, f))
@@ -442,7 +444,10 @@ class Scanner:
                 big = max(res, key=lambda r: cv2.contourArea(np.float32(r['quad'])))
                 old = page['karten'][slot]
                 new = card_of(big, old.get('sprache') or 'DE')
-                new.update(quad=old['quad'], nah=True, variante=old.get('variante', 'base'),
+                nid = ablage.new_id('n')  # die Nahaufnahme bleibt: am PC lassen sich die Ecken der Karte darin anpassen
+                cv2.imwrite(self.ab.foto(page_id, nid), shrink(img, PHOTO_MAX), [cv2.IMWRITE_JPEG_QUALITY, 85])
+                self._drop_nah(page_id, [old])
+                new.update(quad=old['quad'], nah=True, nahFoto=nid, nahQuad=big['quad'], variante=old.get('variante', 'base'),
                            zustand=old.get('zustand', ''))
                 if 'fach' in old:
                     new['fach'] = old['fach']
@@ -567,7 +572,7 @@ class Scanner:
             vec = karten[int(i)].get('vektor') if 0 <= int(i) < len(karten) else None
         if not vec or not self.ready.is_set():
             return {'werte': {}}
-        return {'werte': self.recognize.similar(vec, [str(x) for x in ids][:200])}
+        return {'werte': self.recognize.similar(vec, [str(x) for x in ids][:3000])}  # alle Kandidaten einer Namenssuche
 
     def _editable(self, page_id):
         page = self.ab.seiten.get(page_id)
@@ -581,6 +586,15 @@ class Scanner:
         page['aenderung'] = page.get('aenderung', 0) + 1
         self._match(page)
         self.ab.save_seite(page)
+
+    def _drop_nah(self, page_id, cards):
+        """Gespeicherte Nahaufnahmen dieser Karten löschen (die Karte ist weg oder neu erkannt)"""
+        for c in cards:
+            if c.get('nahFoto'):
+                try:
+                    os.remove(self.ab.foto(page_id, c['nahFoto']))
+                except OSError:
+                    pass
 
     def change_card(self, page_id, i, ch):
         with self.lock:
@@ -614,16 +628,20 @@ class Scanner:
             self._changed(page)
             return {'meldung': msg}
 
-    def set_quad(self, page_id, i, quad):
+    def set_quad(self, page_id, i, quad, nah=False):
         """PC: Rechteck einer Karte verschoben oder angepasst (i) oder neu aufgezogen (i None): Die Karte darin wird
-        neu erkannt -> {i: Stelle der Karte}. Variante und Zustand bleiben, die Treffer kommen neu."""
+        neu erkannt -> {i: Stelle der Karte}. Variante und Zustand bleiben, die Treffer kommen neu. nah: die Ecken der
+        Karte i in ihrer Nahaufnahme statt im Foto der Seite"""
         q = np.clip(np.float32(quad).reshape(4, 2), 0, 1)
         if not np.isfinite(q).all() or cv2.contourArea(q) < 0.002:
             raise Fehler('Das Rechteck ist zu klein für eine Karte.')
         with self.lock:
             page = self._editable(page_id)
             card = None if i is None else page['karten'][int(i)]
-            path = next((p for p in (self.ab.foto(page_id), self.ab.foto(page_id, 'roh')) if os.path.exists(p)), None)
+            if nah and not (card or {}).get('nahFoto'):
+                raise Fehler('Diese Karte hat keine Nahaufnahme (mehr).')
+            paths = (self.ab.foto(page_id, card['nahFoto']),) if nah else (self.ab.foto(page_id), self.ab.foto(page_id, 'roh'))
+            path = next((p for p in paths if os.path.exists(p)), None)
         if not path:
             raise Fehler('Das Foto dieser Seite fehlt.')
         if not self.ready.is_set():
@@ -645,6 +663,10 @@ class Scanner:
                 if j is None:
                     raise Fehler('Diese Karte gibt es nicht mehr.')
                 new.update(variante=card.get('variante', 'base'), zustand=card.get('zustand', ''))
+                if nah:  # die Stelle im Foto der Seite bleibt
+                    new.update(quad=card['quad'], nah=True, nahFoto=card['nahFoto'], nahQuad=new['quad'])
+                else:
+                    self._drop_nah(page_id, [card])
                 if 'fach' in card:
                     new['fach'] = card['fach']
                 karten[j] = new
@@ -674,6 +696,7 @@ class Scanner:
                 raise Fehler('Diese Karte gibt es nicht mehr.')
             if any(c.get('nahLaeuft') for c in karten):
                 raise Fehler('Einen Moment: Die Nahaufnahme wird noch erkannt.')
+            self._drop_nah(page_id, [karten[int(i)]])
             del karten[int(i)]
             # Nahaufnahmen dieser Seite zielen auf eine Stelle in der Liste, die sich gerade verschoben hat
             self.anfragen[page['lauf']] = [a for a in self.anfragen.get(page['lauf'], [])

@@ -396,6 +396,45 @@ def test_loose_cards_and_retake_and_close_up(setup):
     assert sheet.count(1, '') == 1 and sheet.count(3, '') == 1
 
 
+def close_up(s, rec, lauf, page, i, card_id):
+    """Nahaufnahme der Karte i, erkannt als card_id -> die Karte danach"""
+    req = s.ask_phone(page, i)
+    rec.pages.append([card_id])
+    s.photo(lauf, JPEG, seite=page, nah=i, anfrage=req['id'])
+    run_jobs(s)
+    return s.ab.seiten[page]['karten'][i]
+
+
+def test_close_up_keeps_its_photo_and_its_corners_can_be_moved(setup):
+    """1.3.2: Die Nahaufnahme bleibt gespeichert; am PC lassen sich die Ecken der Karte darin anpassen"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('lose')['id']
+    (p,) = shoot(s, rec, lauf, [1, 2])
+    s.change_card(p, 1, {'variante': 'reverse'})
+    k = close_up(s, rec, lauf, p, 1, 9)
+    assert k['nah'] and k['nahQuad'] == [[0, 0], [0.3, 0], [0.3, 0.3], [0, 0.3]] and os.path.exists(s.ab.foto(p, k['nahFoto']))
+    assert not os.path.exists(s.ab.foto(p, 'nah1'))           # die hochgeladene Datei ist weg
+    q = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]
+    rec.pages.append([7])
+    assert s.set_quad(p, 1, q, nah=True) == {'i': 1}
+    k2 = s.ab.seiten[p]['karten'][1]
+    assert plan.chosen(k2)['id'] == 'sv1-7' and k2['nahQuad'] == q and k2['quad'] == k['quad']   # im Foto der Seite bleibt sie
+    assert k2['nah'] and k2['nahFoto'] == k['nahFoto'] and k2['variante'] == 'reverse'
+    with pytest.raises(app.Fehler, match='keine Nahaufnahme'):
+        s.set_quad(p, 0, q, nah=True)
+    k3 = close_up(s, rec, lauf, p, 1, 8)                      # noch einmal: die erste Nahaufnahme ist weg
+    assert k3['nahFoto'] != k['nahFoto'] and not os.path.exists(s.ab.foto(p, k['nahFoto']))
+    rec.pages.append([5])
+    s.set_quad(p, 1, [[0.4, 0.1], [0.6, 0.1], [0.6, 0.4], [0.4, 0.4]])   # im Foto der Seite neu: ohne Nahaufnahme
+    assert 'nahFoto' not in s.ab.seiten[p]['karten'][1] and not os.path.exists(s.ab.foto(p, k3['nahFoto']))
+    k4 = close_up(s, rec, lauf, p, 0, 6)
+    s.delete_card(p, 0)
+    assert not os.path.exists(s.ab.foto(p, k4['nahFoto']))
+    k5 = close_up(s, rec, lauf, p, 0, 4)
+    s.delete_page(p)
+    assert not os.path.exists(s.ab.foto(p, k5['nahFoto']))
+
+
 def test_phone_sees_requests_from_every_scan(setup):
     s, sheet, rec = setup
     a = s.new_lauf('lose')['id']
@@ -449,6 +488,7 @@ def test_search_hits_get_the_similarity_of_the_card(setup):
     lauf = s.new_lauf('neu', name='S')['id']
     (p,) = shoot(s, rec, lauf, [1, 2])
     assert s.similar(p, 1, ['sv1-2', 'sv1-5', 'xy-1']) == {'werte': {'sv1-2': 0.5, 'sv1-5': 0.25}}
+    assert len(s.similar(p, 1, ['sv1-%d' % n for n in range(900)])['werte']) == 900   # viele Treffer: „Mehr anzeigen“
     assert all('vektor' not in k for k in s.page_detail(p)['karten'])
     del s.ab.seiten[p]['karten'][0]['vektor']               # Seite, die 1.3.0 erkannt hat
     assert s.similar(p, 0, ['sv1-1']) == {'werte': {}}
@@ -709,5 +749,12 @@ def test_pc_page_only_for_this_pc(served):
     assert json.loads(data) == {'ok': True, 'i': 2}
     assert json.loads(pc(srv, 'POST', '/api/karteLoeschen', {'seite': p, 'i': 0})[1]) == {'ok': True}
     assert [k['gewaehlt']['id'] for k in s.page_detail(p)['karten']] == ['sv1-2', 'sv1-5']
+    k = close_up(s, rec, lauf, p, 1, 9)
+    status, img = pc(srv, 'GET', '/bild/%s?nah=%s' % (p, k['nahFoto']))
+    assert status == 200 and img[:2] == b'\xff\xd8'                   # die Nahaufnahme als JPEG
+    assert pc(srv, 'GET', '/bild/%s?nah=roh' % p)[0] == 404           # nur Nahaufnahmen, die eine Karte nennt
+    rec.pages.append([3])
+    status, data = pc(srv, 'POST', '/api/nahUmriss', {'seite': p, 'i': 1, 'quad': [[0, 0], [1, 0], [1, 1], [0, 1]]})
+    assert json.loads(data) == {'ok': True, 'i': 1} and s.page_detail(p)['karten'][1]['gewaehlt']['id'] == 'sv1-3'
     status, data = pc(srv, 'POST', '/api/verbinden', {'code': 'Quatsch'})
     assert json.loads(data)['ok'] is False and 'Verbindungscode' in json.loads(data)['fehler']

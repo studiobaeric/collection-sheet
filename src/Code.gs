@@ -3425,11 +3425,13 @@ function splitNameNumber_(name, number) {
  * Treffer fertig machen: die Details aller Kandidaten in einer Runde (#38 S2). Bei englischen Treffern holt dieselbe
  * Runde die IDs auch deutsch (gibt es die Karte auf Deutsch, ist sie kein Ersatz), bei deutschen ohne Bild die
  * englischen Daten fürs Bild. Fehlt einer deutschen Karte danach noch der Preis, holt eine Runde mehr die englischen.
+ * Mehr als MAX_CANDIDATES: keine Details, die letzte Notiz bittet um Nummer oder Set; cands (Kurzform) nimmt der
+ * Kartenscanner, er zeigt sie nach Ähnlichkeit zum Foto und holt die Details mit diesem Ablauf stückweise (1.3.2).
  */
 function* finishFlow_(lang, cands, notes, inputName, enNote, sets) {
   if (cands.length > MAX_CANDIDATES) {
     notes.push(cands.length + ' Treffer – bitte Nummer oder Set ergänzen.');
-    return { stage: lang, tooMany: cands.length, cards: [], notes: notes, inputName: inputName };
+    return { stage: lang, tooMany: cands.length, cands: cands, cards: [], notes: notes, inputName: inputName };
   }
   const need = cands.map(function (c) { return ['card', lang, c.id]; });
   const other = {}; // Kandidat -> Stelle der Antwort in der anderen Sprache
@@ -3623,7 +3625,8 @@ function searchJs_() {
       Object.keys(vals).map(function (k) { return 'var ' + k + ' = ' + JSON.stringify(vals[k]) + ';\n'; }).join('') +
       Object.keys(res).map(function (k) { return 'var ' + k + ' = ' + String(res[k]) + ';\n'; }).join('') +
       fns.map(String).join('\n') +
-      '\nreturn { search: searchFlow_, card: cardFlow_, setNumber: setNumberFlow_, url: needUrl_, sets: setsOf_, split: splitNameNumber_ };\n})()';
+      '\nreturn { search: searchFlow_, card: cardFlow_, setNumber: setNumberFlow_, finish: finishFlow_, url: needUrl_, sets: setsOf_, ' +
+      'split: splitNameNumber_ };\n})()';
     // nur, wenn der Quelltext wirklich so ankommt (z. B. kein „</script>“ darin, das die Seite abschneiden würde)
     return /<\/script/i.test(src) || fns.some(function (f) { return String(f).indexOf(f.name) < 0; }) ? 'null' : src;
   } catch (e) {

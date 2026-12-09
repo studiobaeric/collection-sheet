@@ -111,7 +111,11 @@ button.icon { padding: 5px; line-height: 0; }
 .pic { position: relative; }
 .pic img { display: block; width: 100%; border-radius: 8px; background: #eee; }
 button.over { border-radius: 50%; background: rgba(255, 255, 255, .92); box-shadow: 0 1px 4px rgba(0, 0, 0, .35); }
-.pic .over { position: absolute; right: 6px; bottom: 6px; }
+.pic .acts { position: absolute; right: 6px; bottom: 6px; display: flex; gap: 6px; }
+.nahbox { text-align: center; }
+.nahbox .photo { display: inline-block; }
+.nahbox .photo img { width: auto; max-width: 100%; max-height: 70vh; }
+.nahbox polygon { pointer-events: none; }
 .zoom { transition: transform .12s ease, box-shadow .12s ease; }
 .zoom:hover { transform: scale(1.12); position: relative; z-index: 1; box-shadow: 0 8px 22px rgba(0, 0, 0, .28); }
 .info .fields { margin: 6px 0 0; gap: 8px; }
@@ -198,6 +202,7 @@ const ICON = (d) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none"
 const KAMERA = ICON('<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>');
 const MUELL = ICON('<path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6M14 11v6"/>');
 const ZURUECK = ICON('<path d="M1 4v6h6"/><path d="M3.5 15a9 9 0 1 0 2.1-9.4L1 10"/>');
+const ECKEN = ICON('<path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>');
 // Stand der Karte in der Überschrift der Kartenansicht: Text, Tooltip
 const STAND = { neu: ['Neues Exemplar', 'Kommt als neues Exemplar dazu.'], zuordnen: ['Zuordnen', 'Hast du schon ohne Ordner: dein Exemplar bekommt den Ordner.'],
   vorhanden: ['Schon im Ordner', 'Steht schon mit diesem Ordner im Sheet: bleibt, wie es ist.'], weg: ['Weggelassen', 'Wird nicht übernommen.'] };
@@ -467,7 +472,7 @@ async function openDup(id) {
   $('dlg').style.display = 'flex';
 }
 
-function closeDup() { $('dlg').style.display = 'none'; }
+function closeDup() { $('dlg').style.display = 'none'; S.nah = null; }
 
 async function keepPage(keep, drop) {
   if (!(await act(() => api('verwerfen', { seite: drop })))) return;
@@ -616,7 +621,8 @@ function renderCard() {
     stand[0] + '</span><span class="sp"></span>' + (ed ? '<button class="icon" title="' + (k.weg ? 'Doch übernehmen' : 'Weglassen') + '" onclick="setWeg(' +
     !k.weg + ')">' + (k.weg ? ZURUECK : MUELL) + '</button>' : '') + '</div>';
   const pics = '<div class="pics"><div class="pic zoom" title="Foto"><img src="data:image/jpeg;base64,' + k.bild + '" alt="Foto der Karte">' +
-    (ed ? '<button class="icon over" title="Nahaufnahme am Handy" onclick="askPhone(' + i + ')">' + KAMERA + '</button>' : '') + '</div>' +
+    (ed ? '<div class="acts">' + (k.nahFoto ? '<button class="icon over" title="Ecken in der Nahaufnahme anpassen" onclick="openNah(' + i + ')">' + ECKEN +
+      '</button>' : '') + '<button class="icon over" title="Nahaufnahme am Handy" onclick="askPhone(' + i + ')">' + KAMERA + '</button></div>' : '') + '</div>' +
     '<div class="pic zoom" title="Erkannt">' + cardImg(g, k.sprache, 'high') + '</div></div>';
   const sel = (name, key, list, v) => '<label><span>' + name + '</span><select onchange="change({' + key + ':this.value})">' + options(list, v) + '</select></label>';
   const info = '<div class="info">' + (g ? '<div>' + setSym(g) + ' ' + esc(numText(g)) + (g.score != null ? ' · <span class="nw">Ähnlichkeit ' + Math.round(g.score * 100) + ' %</span>' :
@@ -631,7 +637,8 @@ function renderCard() {
   let title = '', hits = '';
   if (s) {
     title = '<b>Suche</b><button class="small" onclick="S.search=null;renderCard()">Zurück zu den Treffern</button>';
-    hits = s.html + hitsHtml(s.cards.map((c) => ({ c: c, lang: 'EN' })), (n) => 'pickFound(' + n + ')');
+    hits = s.html + hitsHtml(s.cards.map((c) => ({ c: c, lang: 'EN' })), (n) => 'pickFound(' + n + ')') + (s.rest && s.rest.length ?
+      '<div class="row"><button onclick="moreResults()"' + (s.loading ? ' disabled>Lädt …' : '>Mehr anzeigen (' + s.rest.length + ' weitere)') + '</button></div>' : '');
   } else if (k.kandidaten.length) {
     title = '<b data-focus="treffer" tabindex="-1">Andere Treffer</b><span class="hint">(Taste 1 bis ' + Math.min(9, k.kandidaten.length) + ')</span>';
     if (ed) hits = hitsHtml(k.kandidaten.map((c, n) => ({ c: c, lang: k.sprache, key: n + 1, sel: !k.eigene && k.wahl === n })), (n) => 'change({wahl:' + n + '})');
@@ -730,9 +737,9 @@ function area(q) {
   return Math.abs(a) / 2;
 }
 
-/** Mausposition als Anteil von Breite und Höhe des Fotos */
-function photoPoint(ev) {
-  const r = $('photoSvg').getBoundingClientRect();
+/** Mausposition als Anteil von Breite und Höhe des Fotos (id: das SVG darüber, sonst das Foto der Seite) */
+function photoPoint(ev, id) {
+  const r = $(id || 'photoSvg').getBoundingClientRect();
   return [Math.min(1, Math.max(0, (ev.clientX - r.left) / r.width)), Math.min(1, Math.max(0, (ev.clientY - r.top) / r.height))];
 }
 
@@ -838,10 +845,68 @@ async function askPhone(i) {
   if (res) toast('Am Handy erscheint: „' + res.text + '“.');
 }
 
+// ---------------------------------------------------------------- Nahaufnahme: Ecken der Karte darin anpassen
+
+function openNah(i) {
+  const k = S.page.karten[i];
+  S.nah = { i: i, quad: k.nahQuad.map((q) => q.slice()), corner: null };
+  $('dlgBox').innerHTML = '<h2>Nahaufnahme von Karte ' + (i + 1) + '</h2><p class="hint">Zieh die Ecken auf die Ecken der Karte. Dann erkennt der Scanner die Karte ' +
+    'in diesem Ausschnitt neu.</p><div class="nahbox"><div class="photo"><img src="/bild/' + encodeURIComponent(S.page.id) + '?nah=' + encodeURIComponent(k.nahFoto) +
+    '" alt="Nahaufnahme"><svg id="nahSvg" viewBox="0 0 1 1" preserveAspectRatio="none"><polygon id="nahPoly" class="sel" points="0,0"/></svg>' +
+    [0, 1, 2, 3].map((c) => '<div class="hd" id="nh' + c + '" onpointerdown="nahDrag(event,' + c + ')"></div>').join('') + '</div></div>' +
+    '<div class="row" style="justify-content:flex-end"><button onclick="closeDup()">Abbrechen <kbd>Esc</kbd></button>' +
+    '<button class="main" onclick="nahSave()">Neu erkennen <kbd>Enter</kbd></button></div>';
+  nahShow();
+  $('dlg').style.display = 'flex';
+}
+
+function nahShow() {
+  $('nahPoly').setAttribute('points', pts(S.nah.quad));
+  S.nah.quad.forEach((q, c) => { const h = $('nh' + c); h.style.left = q[0] * 100 + '%'; h.style.top = q[1] * 100 + '%'; });
+}
+
+function nahDrag(ev, c) {
+  if (ev.button !== 0) return;
+  ev.preventDefault();
+  ev.target.setPointerCapture(ev.pointerId);  // sonst schließt Loslassen neben dem Dialog ihn (Klick auf den Hintergrund)
+  S.nah.corner = c;
+  window.addEventListener('pointermove', nahMove);
+  window.addEventListener('pointerup', nahEnd);
+  window.addEventListener('pointercancel', nahEnd);
+}
+
+function nahMove(ev) {
+  if (!S.nah || S.nah.corner == null) return;
+  S.nah.quad[S.nah.corner] = photoPoint(ev, 'nahSvg');
+  nahShow();
+}
+
+function nahEnd() {
+  window.removeEventListener('pointermove', nahMove);
+  window.removeEventListener('pointerup', nahEnd);
+  window.removeEventListener('pointercancel', nahEnd);
+  if (S.nah) S.nah.corner = null;
+}
+
+async function nahSave() {
+  const n = S.nah, p = S.page;
+  if (!n) return;
+  if (area(n.quad) < 0.002) { toast('Das Rechteck ist zu klein für eine Karte.', true); return; }
+  closeDup();
+  S.saving = true;
+  toast('Die Karte in der Nahaufnahme wird erkannt …');
+  const res = await act(() => api('nahUmriss', { seite: p.id, i: n.i, quad: n.quad }));
+  if (res) S.search = null;
+  await openPage(p.id, true);
+  S.saving = false;
+  if (res) toast('Karte ' + (n.i + 1) + ' neu erkannt.');
+}
+
 // ---------------------------------------------------------------- Suche (derselbe Ablauf wie im Sheet, #43)
 
 let SEARCH = null;
 const direct = { memo: {}, sets: null };
+const PAGE = 24;  // so viele Suchergebnisse auf einmal (wie MAX_CANDIDATES im Sheet)
 
 async function search() {
   const q = $('q').value.trim();
@@ -866,7 +931,10 @@ async function search() {
 async function showResults(res, i) {
   const s = S.search;
   if (!s || s.karte !== i) return;
-  const notes = (res.notes || []).map((n) => '<div class="hint">' + esc(n) + '</div>').join('');
+  // Zu viele Treffer: Ab 1.3.2 gibt das Sheet die Kandidaten trotzdem mit (cands), die letzte Notiz bittet dann um Nummer
+  // oder Set. Der Scanner zeigt sie stattdessen nach Ähnlichkeit sortiert, PAGE auf einmal, dahinter „Mehr anzeigen“.
+  const many = !!(res.tooMany && res.cands && SEARCH.finish);
+  const notes = (many ? res.notes.slice(0, -1) : res.notes || []).map((n) => '<div class="hint">' + esc(n) + '</div>').join('');
   if (res.stage === 'pickSet') {
     s.sets = res.sets || [];
     s.number = res.number;
@@ -875,19 +943,46 @@ async function showResults(res, i) {
     filterSets('');
     return;
   }
-  s.cards = res.cards || [];
-  if (s.cards.length) {
+  s.cards = many ? [] : res.cards || [];
+  s.rest = many ? res.cands.slice() : [];  // noch ohne Details (Kurzform von tcgdex)
+  Object.assign(s, { many: many, notes: notes, stage: res.stage, name: res.inputName, score: {} });
+  const all = s.cards.concat(s.rest);
+  if (all.length) {
     try {  // Ähnlichkeit zum Foto wie bei „Andere Treffer“; Karten ohne Wert (nicht in der Datenbank) ans Ende
-      const w = (await api('aehnlich', { seite: s.seite, karte: i, ids: s.cards.map((c) => c.id) })).werte || {};
-      const v = (c) => (c.score == null ? -2 : c.score);
-      s.cards.forEach((c) => { c.score = w[c.id]; });
+      s.score = (await api('aehnlich', { seite: s.seite, karte: i, ids: all.map((c) => c.id) })).werte || {};
+      const v = (c) => (s.score[c.id] == null ? -2 : s.score[c.id]);
       s.cards.sort((a, b) => v(b) - v(a));
+      s.rest.sort((a, b) => v(b) - v(a));
     } catch (e) { /* dann in der Reihenfolge der Suche */ }
     if (S.search !== s) return;
   }
-  const sorted = s.cards.some((c) => c.score != null);
-  s.html = notes + (s.cards.length ? (sorted ? '<div class="hint">Nach Ähnlichkeit zum Foto sortiert</div>' : '') : '<p class="hint">Keine Karte gefunden.</p>');
-  renderCard();
+  s.cards.forEach((c) => { c.score = s.score[c.id]; });
+  if (s.rest.length) await moreResults();
+  else resultsHtml(s);
+}
+
+/** „Mehr anzeigen“: die nächsten PAGE Kandidaten mit Bild, Set und Preis (derselbe Ablauf wie die Suche im Sheet) */
+async function moreResults() {
+  const s = S.search;
+  if (!s || !s.rest || !s.rest.length || s.loading) return;
+  const part = s.rest.slice(0, PAGE);
+  s.loading = true;
+  resultsHtml(s);
+  try {
+    const res = await runDirect(SEARCH.finish(s.stage, part, [], s.name, '', null));
+    res.cards.forEach((c) => { c.score = s.score[c.id]; });
+    s.cards = s.cards.concat(res.cards);
+    s.rest = s.rest.slice(part.length);
+  } catch (e) { toast(e.message, true); }
+  s.loading = false;
+  if (S.search === s) resultsHtml(s);
+}
+
+function resultsHtml(s) {
+  const n = s.cards.length + s.rest.length, sorted = s.cards.some((c) => c.score != null);
+  const hint = (s.many ? n + ' Treffer' : '') + (sorted ? (s.many ? ', nach' : 'Nach') + ' Ähnlichkeit zum Foto sortiert' : '');
+  s.html = s.notes + (n ? (hint ? '<div class="hint">' + hint + '</div>' : '') : '<p class="hint">Keine Karte gefunden.</p>');
+  if (S.card === s.karte) renderCard();
 }
 
 function filterSets(t) {
@@ -1001,7 +1096,11 @@ async function closeRun() {
 // ---------------------------------------------------------------- Tastatur
 
 document.addEventListener('keydown', (ev) => {
-  if ($('dlg').style.display === 'flex') { if (ev.key === 'Escape') closeDup(); return; }
+  if ($('dlg').style.display === 'flex') {
+    if (ev.key === 'Escape') closeDup();
+    else if (ev.key === 'Enter' && S.nah) { ev.preventDefault(); nahSave(); }
+    return;
+  }
   if (S.view !== 'seite' || !S.page || ev.ctrlKey || ev.metaKey || ev.altKey) return;
   const tag = (ev.target.tagName || '').toLowerCase();
   if (tag === 'input' || tag === 'select' || tag === 'textarea') return;
