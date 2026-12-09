@@ -261,7 +261,7 @@ t.section('Knöpfe beim erneuten Aufbau');
   env.ctx.ansichtNeuAufbauen();
   eq('Ansicht neu aufbauen: Meldung ohne Ladefehler', env.ui.alerts.slice(-1)[0], 'Ansicht neu aufgebaut.');
   // verschoben, Funktion geändert, eigenes Bild, doppelter und unbekannter Knopf
-  before[0].setAnchorCell(sh.getRange('A30')).setWidth(10).assignScript('apiPruefen');
+  before[0].setAnchorCell(sh.getRange('A30')).setWidth(10).assignScript('zumDashboard');
   const own = sh.insertImage('https://example.com/pikachu.png', 2, 25);
   own.setAltTextDescription('Mein Pikachu');
   const dup = sh.insertImage('https://example.com/x.png', 3, 25);

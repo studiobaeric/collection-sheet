@@ -18,9 +18,8 @@
  *   6. Sammlung (Gruppen, -1/+1, Rückgängig, Bearbeiten, eigener Preis, Verknüpfen)
  *   7. Übersetzung und Set-Cache
  *   8. Preislauf und Wertverlauf
- *   9. API-Prüfung ("Beim Bau zu prüfen")
- *  10. Pokédex, Seltenheiten und Sortierung der Sammlung
- *  11. Dashboard (Kennzahlen und Knöpfe)
+ *   9. Pokédex, Seltenheiten und Sortierung der Sammlung
+ *  10. Dashboard (Kennzahlen und Knöpfe)
  *
  * Erste Schritte: in der Tabelle „Pokémon > Karten erfassen“ öffnen. Das richtet beim ersten Mal alles ein und legt
  * später fehlende Blätter oder den nächtlichen Preislauf wieder an (repairSetup_).
@@ -46,7 +45,6 @@ const SHEETS = {
   tr: 'Übersetzung',
   hist: 'Verlauf',
   cardHist: 'Kartenverlauf',
-  check: 'API-Check',
   imports: 'Importe',
   proto: 'Import-Protokoll',
   dex: 'Pokédex',
@@ -1974,9 +1972,9 @@ function repairSetup_() {
   }
 }
 
-/** Blätter, die die Einrichtung immer anlegt und die hier fehlen (API-Check, Einstellungen und Diagnose entstehen bei Bedarf). */
+/** Blätter, die die Einrichtung immer anlegt und die hier fehlen (Einstellungen und Diagnose entstehen bei Bedarf). */
 function missingToolSheets_() {
-  const later = [SHEETS.check, SHEETS.settings, 'Diagnose'];
+  const later = [SHEETS.settings, 'Diagnose'];
   const have = {};
   ss_().getSheets().forEach(function (sh) { have[sh.getName()] = true; });
   return toolSheetNames_().filter(function (n) { return !have[n] && later.indexOf(n) < 0; });
@@ -5490,208 +5488,7 @@ function groupChanges_(rows, refs, ordered) {
 }
 
 // ---------------------------------------------------------------------------
-// 9. API-Prüfung: beantwortet die Punkte aus „Beim Bau zu prüfen"
-// ---------------------------------------------------------------------------
-
-// Nur noch im Apps-Script-Editor aufrufbar, nicht im Menü (#36 B4)
-function apiPruefen() {
-  const ss = ss_();
-  const sh = getOrCreateSheet_(ss, SHEETS.check);
-  sh.clear();
-  const out = [['Prüfpunkt', 'Ergebnis', 'Details']];
-  function add(a, b, c) { out.push([a, String(b), typeof c === 'string' ? c : JSON.stringify(c)]); }
-  function step(label, fn) { try { fn(); } catch (e) { add(label, 'FEHLER', e.message); } }
-
-  step('1. Preise bei deutschen Karten', function () {
-    const ids = ['swsh3-136', 'sv03.5-006', 'base1-4'];
-    ids.forEach(function (id) {
-      const de = fetchJson_(apiUrl_('de', 'cards/' + id));
-      const en = fetchJson_(apiUrl_('en', 'cards/' + id));
-      const cmDe = cardmarket_(de), cmEn = cardmarket_(en);
-      add('1. pricing in /de/cards/' + id, de ? (cmDe ? 'ja' : 'nein') : 'Karte fehlt auf Deutsch',
-        { de: cmDe ? { trend: cmDe.trend, 'trend-holo': cmDe['trend-holo'], updated: cmDe.updated } : null,
-          en: cmEn ? { trend: cmEn.trend, 'trend-holo': cmEn['trend-holo'], updated: cmEn.updated } : null });
-    });
-  });
-
-  step('2. trend-holo = Reverse Holo?', function () {
-    const set = fetchJson_(apiUrl_('de', 'sets/swsh3')) || fetchJson_(apiUrl_('en', 'sets/swsh3'));
-    const briefs = (set && set.cards || []).slice(0, 15);
-    const det = fetchAllJson_(briefs.map(function (b) { return apiUrl_('en', 'cards/' + b.id); }));
-    let shown = 0;
-    det.forEach(function (d) {
-      if (!d.ok || shown >= 3) return;
-      const c = d.data, v = c.variants || {}, cm = cardmarket_(c);
-      if (v.normal && v.reverse && cm) {
-        shown++;
-        add('2. ' + c.id + ' ' + c.name, 'manuell mit Cardmarket vergleichen',
-          'trend (Normal) = ' + cm.trend + ' / trend-holo (Reverse?) = ' + cm['trend-holo'] + ' / avg = ' + cm.avg + ' / avg-holo = ' + cm['avg-holo']);
-      }
-    });
-    if (!shown) add('2. trend-holo', 'keine passende Karte gefunden', '');
-  });
-
-  step('3. Deutsche Daten bei alten Sets', function () {
-    ['base1', 'base2', 'neo1', 'ex1', 'dp1', 'bw1', 'xy1', 'sm1'].forEach(function (id) {
-      const de = fetchJson_(apiUrl_('de', 'sets/' + id));
-      const en = fetchJson_(apiUrl_('en', 'sets/' + id));
-      const deCards = de && de.cards || [], enCards = en && en.cards || [];
-      const deImg = deCards.filter(function (c) { return c.image; }).length;
-      add('3. Set ' + id, de ? (deCards.length + ' de / ' + enCards.length + ' en Karten') : 'Set fehlt auf Deutsch',
-        'de mit Bild: ' + deImg + (de ? ', Name de: ' + de.name : '') + (en ? ', Name en: ' + en.name : '') +
-        (de && de.releaseDate ? ', Datum: ' + de.releaseDate : ''));
-    });
-  });
-
-  step('4. localId-Formate und Filter', function () {
-    const sets = fetchJson_(apiUrl_('en', 'sets')) || [];
-    const pick = ['base1', 'swsh3'];
-    sets.forEach(function (s) { if (/tg|gg|sv03\.5|svp|swshp/i.test(s.id) && pick.length < 8) pick.push(s.id); });
-    pick.forEach(function (id) {
-      const s = fetchJson_(apiUrl_('en', 'sets/' + id));
-      if (!s) return;
-      const ids = (s.cards || []).map(function (c) { return c.localId; });
-      add('4. localIds ' + id, ids.length + ' Karten', ids.slice(0, 6).concat(['…']).concat(ids.slice(-3)).join(', '));
-    });
-    const a = fetchJson_(apiUrl_('de', 'cards', { name: 'Pikachu', localId: '25' })) || [];
-    const b = fetchJson_(apiUrl_('de', 'cards', { name: 'Pikachu', localId: 'eq:25' })) || [];
-    const c = fetchJson_(apiUrl_('de', 'cards', { name: 'Pikachu' })) || [];
-    const d = fetchJson_(apiUrl_('de', 'cards', { name: 'pikachu' })) || [];
-    add('4. Filter localId=25 / eq:25 / ohne', a.length + ' / ' + b.length + ' / ' + c.length,
-      'localId=25: ' + a.slice(0, 8).map(function (x) { return x.id; }).join(', '));
-    add('4. Namensfilter Groß/klein (Pikachu / pikachu)', c.length + ' / ' + d.length, '');
-  });
-
-  step('5. IDs de = en', function () {
-    const deSets = fetchJson_(apiUrl_('de', 'sets')) || [];
-    const enSets = fetchJson_(apiUrl_('en', 'sets')) || [];
-    const enIds = {};
-    enSets.forEach(function (s) { enIds[s.id] = true; });
-    const onlyDe = deSets.filter(function (s) { return !enIds[s.id]; }).map(function (s) { return s.id; });
-    add('5. Set-IDs nur auf Deutsch', onlyDe.length + ' von ' + deSets.length, onlyDe.slice(0, 20).join(', '));
-  });
-
-  step('6. Größe der Kartenlisten', function () {
-    ['de', 'en'].forEach(function (lang) {
-      const t = Date.now();
-      const res = UrlFetchApp.fetch(apiUrl_(lang, 'cards'), { muteHttpExceptions: true });
-      const txt = res.getContentText('UTF-8');
-      let n = 0;
-      try { n = JSON.parse(txt).length; } catch (e) { n = 'kein JSON'; }
-      add('6. /' + lang + '/cards', n + ' Karten', Math.round(txt.length / 1024) + ' KB, ' + (Date.now() - t) + ' ms, HTTP ' + res.getResponseCode());
-    });
-  });
-
-  step('8. UrlFetch-Kontingent', function () {
-    add('8. UrlFetch-Kontingent', 'nicht abfragbar', 'Laut Google-Doku 20.000 Abrufe/Tag für private Konten: https://developers.google.com/apps-script/guides/services/quotas');
-  });
-
-  add('7. IMAGE() mit WebP', 'manuell: siehe Bilder unten', 'Links WebP, rechts PNG. Wenn links leer ist, kann IMAGE() kein WebP.');
-  add('9. onEdit aus der Sheets-App', 'manuell', 'Am Handy in der Sheets-App „Bilder zeigen" umschalten und prüfen, ob die Zeilen höher werden.');
-
-  // Punkte fürs Import-Werkzeug
-  step('10. Snowflake / Cardmarket-Versionen', function () {
-    ['dpp', 'hgss1'].forEach(function (id) {
-      ['de', 'en'].forEach(function (lang) {
-        const s = fetchJson_(apiUrl_(lang, 'sets/' + id));
-        if (!s) { add('10. Pikachu in ' + id + ' (' + lang + ')', 'Set fehlt', ''); return; }
-        const hits = (s.cards || []).filter(function (c) { return /pikachu/i.test(String(c.name || '')); });
-        add('10. Pikachu in ' + id + ' (' + lang + ')', hits.length + ' Karten',
-          hits.map(function (c) { return c.localId + ' ' + c.name + ' (' + c.id + ')'; }).join(', '));
-      });
-    });
-  });
-
-  step('11. Set-Kürzel', function () {
-    ['sv03.5', 'ex11', 'hgss2', 'dpp', 'hgssp', 'me01'].forEach(function (id) {
-      const en = fetchJson_(apiUrl_('en', 'sets/' + id));
-      const de = fetchJson_(apiUrl_('de', 'sets/' + id));
-      if (!en && !de) { add('11. Set ' + id, 'Set fehlt', ''); return; }
-      const s = en || de;
-      add('11. Set ' + id, 'abbreviation: ' + JSON.stringify(s.abbreviation === undefined ? null : s.abbreviation) +
-        ', tcgOnline: ' + JSON.stringify(s.tcgOnline === undefined ? null : s.tcgOnline),
-        'Name de: ' + (de ? de.name : '-') + ', Name en: ' + (en ? en.name : '-'));
-    });
-  });
-
-  step('12. Promo-Nummern', function () {
-    const ids = ['dpp', 'hgssp'];
-    const sets = fetchJson_(apiUrl_('en', 'sets')) || [];
-    sets.forEach(function (s) {
-      const sid = String(s.id || '');
-      if ((/^mep/i.test(sid) || /MEP/.test(String(s.name || ''))) && ids.indexOf(sid) < 0) ids.push(sid);
-    });
-    ids.forEach(function (id) {
-      const s = fetchJson_(apiUrl_('en', 'sets/' + id)) || fetchJson_(apiUrl_('de', 'sets/' + id));
-      if (!s) { add('12. Promo ' + id, 'Set fehlt', ''); return; }
-      const lids = (s.cards || []).map(function (c) { return c.localId; });
-      add('12. Promo ' + id + ' (' + (s.name || '') + ')', lids.length + ' Karten',
-        'erste: ' + lids.slice(0, 8).join(', ') + ' / letzte: ' + lids.slice(-8).join(', '));
-    });
-  });
-
-  step('13. Japanische Daten', function () {
-    const sets = fetchJson_(apiUrl_('ja', 'sets'));
-    const list = Array.isArray(sets) ? sets : [];
-    add('13. /ja/sets', sets ? list.length + ' Sets' : 'nicht vorhanden', list.slice(0, 5).map(function (s) { return s.id + ' ' + s.name; }).join(', '));
-    let cardId = '';
-    for (let i = 0; i < list.length && !cardId && i < 3; i++) {
-      const s = fetchJson_(apiUrl_('ja', 'sets/' + encodeURIComponent(list[i].id)));
-      if (s && s.cards && s.cards.length) cardId = s.cards[0].id;
-    }
-    if (!cardId) { add('13. /ja/cards', 'keine Karte gefunden', ''); return; }
-    const c = fetchJson_(apiUrl_('ja', 'cards/' + encodeURIComponent(cardId)));
-    add('13. /ja/cards/' + cardId, c ? 'ja' : 'nicht gefunden',
-      c ? { name: c.name, localId: c.localId, set: c.set && c.set.name, pricing: c.pricing ? Object.keys(c.pricing) : null } : '');
-  });
-
-  step('14. Drive-API für .xlsx', function () {
-    const has = typeof Drive !== 'undefined';
-    let ver = '';
-    if (has) ver = Drive.Files && typeof Drive.Files.create === 'function' ? 'v3' : 'v2';
-    add('14. Drive-API (Dienst „Drive“)', has ? 'vorhanden, ' + ver : 'fehlt',
-      has ? 'xlsx-Dateien können umgewandelt werden.' : 'Für .xlsx-Dateien im Apps-Script-Editor links unter „Dienste“ die „Drive API“ hinzufügen.');
-  });
-
-  step('15. Pokédex-Nummern (dexId)', function () {
-    const ids = ['base1-4', 'swsh3-136', 'sv03.5-006', 'swsh3-170'];
-    const tag = fetchJson_(apiUrl_('en', 'cards', { name: 'Pikachu & Zekrom' })) || [];
-    if (tag.length) ids.push(String(tag[0].id));
-    ids.forEach(function (id) {
-      const c = fetchJson_(apiUrl_('de', 'cards/' + encodeURIComponent(id))) || fetchJson_(apiUrl_('en', 'cards/' + encodeURIComponent(id)));
-      if (!c) { add('15. dexId ' + id, 'Karte fehlt', ''); return; }
-      add('15. dexId ' + id + ' ' + c.name, JSON.stringify(c.dexId === undefined ? null : c.dexId),
-        'Kartentyp: ' + c.category + ', Seltenheit: ' + c.rarity + ', aus dem Namen: ' + JSON.stringify(dexFromName_(c.name)));
-    });
-  });
-
-  step('16. Seltenheiten bei tcgdex', function () {
-    const ranks = rarityRanks_();
-    ['de', 'en'].forEach(function (lang) {
-      const list = fetchJson_(apiUrl_(lang, 'rarities')) || [];
-      const unknown = list.filter(function (x) { return !(rarityKey_(x) in ranks); });
-      add('16. /' + lang + '/rarities', list.length + ' Seltenheiten, ' + unknown.length + ' nicht im Blatt „' + SHEETS.rarity + '“',
-        'neu: ' + unknown.join(' | ') + ' / alle: ' + list.join(' | '));
-    });
-  });
-
-  sh.getRange(1, 1, out.length, 3).setValues(out);
-  sh.getRange(1, 1, 1, 3).setFontWeight('bold').setBackground('#f1f3f4');
-  const imgRow = out.length + 2;
-  sh.getRange(imgRow, 1).setValue('Bildtest');
-  sh.getRange(imgRow, 2).setFormula('=IMAGE("https://assets.tcgdex.net/de/swsh/swsh3/136/low.webp")');
-  sh.getRange(imgRow, 3).setFormula('=IMAGE("https://assets.tcgdex.net/de/swsh/swsh3/136/low.png")');
-  sh.setRowHeight(imgRow, 120);
-  sh.setColumnWidth(1, 300);
-  sh.setColumnWidth(2, 260);
-  sh.setColumnWidth(3, 600);
-  sh.getRange(1, 1, out.length, 3).setWrap(true).setVerticalAlignment('top');
-  ss.setActiveSheet(sh);
-  notify_('API-Prüfung fertig, Ergebnisse im Blatt „' + SHEETS.check + '".');
-}
-
-// ---------------------------------------------------------------------------
-// 10. Pokédex, Seltenheiten und Sortierung der Sammlung
+// 9. Pokédex, Seltenheiten und Sortierung der Sammlung
 // ---------------------------------------------------------------------------
 //
 // Pokédex-Nummern: tcgdex liefert sie als `dexId` (Liste) nur in der vollen Karte. Das Skript merkt sie sich
@@ -6868,7 +6665,7 @@ function syncRarities_(rows) {
 }
 
 // ---------------------------------------------------------------------------
-// 11. Dashboard: Kennzahlen und Knöpfe
+// 10. Dashboard: Kennzahlen und Knöpfe
 // ---------------------------------------------------------------------------
 // Ein Blatt ganz vorne mit vier Kacheln (Gesamtwert, Karten, Pokédex, Wertverlauf) und Bild-Knöpfen. Die Knöpfe sind
 // Bilder mit zugewiesener Funktion (Sheet.insertImage + assignScript), die Einrichtung legt sie selbst an. Die Bilder
