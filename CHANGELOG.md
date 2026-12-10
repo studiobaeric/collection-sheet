@@ -15,6 +15,8 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Neue Tabelle aus „Neue Version holen“ ist schneller eingerichtet
 - Übernahme baut die Sammlung nicht mehr neu auf
 - Nach „Neue Version holen“ nur noch Link und kurze Schritte
+- Kartenscanner bucht Seiten schneller ins Sheet
+- Kartenscanner-Anfragen kosten im Sheet weniger Skriptzeit
 
 ## [1.3.3] – 2026-12-09
 

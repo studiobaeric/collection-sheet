@@ -30,6 +30,7 @@ SCAN_MAX = 3000             # so groß erkennt der Scanner (wie bei der Messung,
 UNSURE_SCORE = 0.75         # darunter ist der beste Treffer unsicher
 UNSURE_GAP = 0.03           # oder eine andere Karte liegt so knapp dahinter, und die Nummer passt nicht
 SHOW = 12                   # so viele Treffer je Karte sieht die PC-Seite (zwei Reihen, #80)
+BESTAND_FRISCH = 300        # Sekunden: so lange plant eine Seite mit der Sammlung aus der letzten Antwort (#86)
 MAX_FACH = 60               # Fächer im Raster der PC-Seite (wächst mit der Zahl der Karten)
 # Schärfe einer Seite (Median der Karten, vision.sharpness), gemessen an Erics HD-Fotos (#74): scharf 13,6 bis 23,6;
 # mit 1,5 Pixeln Unschärfe (Gauß, auf SCAN_MAX) nur 5,9 bis 9,4, dann liest der Scanner 11 statt 33 von 55 Nummern.
@@ -101,6 +102,7 @@ class Scanner:
         self.todo = queue.Queue()   # ('seite', id) | ('nah', id, i): erkennen
         self.send = queue.Queue()   # ('seite', id) | ('lauf', id): ins Sheet
         self.bestand = None
+        self.bestand_zeit = 0.0
         self.sheet_error = ''
         self.sheet_info = {}
         self.anfragen = {}          # Lauf -> [{id, art, seite, karte, text}] vom PC ans Handy
@@ -198,7 +200,7 @@ class Scanner:
             self.sheet_error = str(e)
             return None
         with self.lock:
-            self.bestand, self.sheet_error = rows, ''
+            self.bestand, self.sheet_error, self.bestand_zeit = rows, '', time.time()
         return rows
 
     def _need_sheet(self):
@@ -875,19 +877,34 @@ class Scanner:
                         self.ab.save_laeufe()
 
     def _send_page(self, page_id):
-        bestand = self._need_sheet()
+        # jede Runde zum Sheet kostet Sekunden: die Sammlung aus der letzten Antwort nehmen, solange sie frisch ist (#86)
         with self.lock:
-            page = self.ab.seiten[page_id]
-            lauf = self.ab.laeufe[page['lauf']]
-            binder = self.ab.ordner.get(lauf.get('ordner') or '')
-            ops, _ = plan.plan_page(page, binder['name'] if binder else '', bestand, lauf['zuordnen'])
-            page['ops'] = ops
-            self.ab.save_seite(page)
-        # rid: kam die Antwort nicht an, obwohl das Sheet fertig war, übernimmt ein zweiter Versuch nichts doppelt
-        res = self.tab.call('seite', rid=page_id, ops=ops) if ops else {}
+            bestand = self.bestand if time.time() - self.bestand_zeit < BESTAND_FRISCH else None
+        while True:
+            if bestand is None:
+                bestand = self._need_sheet()
+                frisch = True
+            else:
+                frisch = False
+            with self.lock:
+                page = self.ab.seiten[page_id]
+                lauf = self.ab.laeufe[page['lauf']]
+                binder = self.ab.ordner.get(lauf.get('ordner') or '')
+                ops, _ = plan.plan_page(page, binder['name'] if binder else '', bestand, lauf['zuordnen'])
+                page['ops'] = ops
+                self.ab.save_seite(page)
+            # rid: kam die Antwort nicht an, obwohl das Sheet fertig war, übernimmt ein zweiter Versuch nichts doppelt
+            try:
+                res = self.tab.call('seite', rid=page_id, ops=ops) if ops else {}
+                break
+            except tabelle.Fehler as e:
+                # das Sheet prüft jeden Vorgang gegen die Sammlung: lehnt es ab, mit frischer Sammlung neu planen
+                if frisch or tabelle.VERALTET not in str(e):
+                    raise
+                bestand = None
         with self.lock:
             if res.get('rows') is not None:
-                self.bestand = res['rows']
+                self.bestand, self.bestand_zeit = res['rows'], time.time()
             page.update(status='uebernommen', fehler='', meldung=res.get('meldung', ''))
             self.ab.save_seite(page)
             if binder and page_id not in binder['seiten']:
@@ -915,7 +932,7 @@ class Scanner:
         res = self.tab.call('seite', rid=lauf_id, ops=ops) if ops else {}
         with self.lock:
             if res.get('rows') is not None:
-                self.bestand = res['rows']
+                self.bestand, self.bestand_zeit = res['rows'], time.time()
             if lauf['modus'] == 'ganz':
                 binder['seiten'] = [p['id'] for p in pages]
             else:

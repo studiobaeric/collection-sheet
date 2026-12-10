@@ -272,6 +272,39 @@ def test_sending_twice_does_not_add_twice(setup):
     assert s.ab.seiten[p]['status'] == 'uebernommen' and sheet.count(1) == 1 and sheet.count(2) == 1
 
 
+def test_pages_reuse_the_last_answer_and_replan_when_the_collection_changed(setup):
+    """#86: Pro Seite nur eine Runde zum Sheet (die Sammlung aus der letzten Antwort). Lehnt das Sheet ab, weil ein
+    Vorgang nicht mehr zur Sammlung passt, holt der Scanner sie frisch und plant die Seite neu."""
+    s, sheet, rec = setup
+    sheet.rows = [row('e1', 1, 1), row('e2', 2, 1)]
+    s.refresh()
+    lauf = s.new_lauf('neu', name='C', faecher=9)['id']
+    p1, p2, p3 = shoot(s, rec, lauf, [1, 3], [2, 4], [5])
+    real, asked = sheet.call, []
+
+    def strict(aktion, **d):  # wie scannerApply_: passt ein Vorgang nicht mehr, ändert sich nichts
+        asked.append(aktion)
+        live = {r['eid'] for r in sheet.rows if r['count'] > 0}
+        if aktion == 'seite' and any(o['op'] != 'neu' and o['eid'] not in live for o in d['ops']):
+            raise tabelle.Fehler(tabelle.VERALTET + '. Bitte am PC noch einmal übernehmen.')
+        return real(aktion, **d)
+    sheet.call = strict
+    s.accept(p1)
+    run_jobs(s)
+    assert asked == ['seite'] and sheet.count(1, 'C') == 1 and sheet.count(1) == 1    # Karte 1 zugeordnet
+    next(r for r in sheet.rows if r['eid'] == 'e2')['count'] = 0                       # Karte 2 inzwischen entfernt
+    asked.clear()
+    s.accept(p2)
+    run_jobs(s)
+    assert asked == ['seite', 'bestand', 'seite'] and s.ab.seiten[p2]['status'] == 'uebernommen'
+    assert sheet.count(2, 'C') == 1 and sheet.count(4, 'C') == 1                       # Karte 2 neu statt zugeordnet
+    asked.clear()
+    s.bestand_zeit -= app.BESTAND_FRISCH                                               # lange nichts vom Sheet gehört
+    s.accept(p3)
+    run_jobs(s)
+    assert asked == ['bestand', 'seite'] and sheet.count(5, 'C') == 1
+
+
 def test_update_single_pages_finds_the_page_and_lists_missing_cards(setup):
     s, sheet, rec = setup
     lauf, (p1, p2) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6])
@@ -694,9 +727,12 @@ def test_tabelle_mailbox(monkeypatch):
     g.answer = lambda req: None                                                             # das Sheet antwortet nie
     clock = iter(range(0, 10 ** 6, 30))
     monkeypatch.setattr(tabelle.time, 'time', lambda: next(clock))
+    pauses = []
+    t.sleep = pauses.append
     with pytest.raises(tabelle.Fehler, match='nicht geantwortet'):
         t.call('hallo')
     assert t.wartend == 0
+    assert pauses[0] == 1.0 and max(pauses) == tabelle.NACHSEHEN                            # höchstens 2 s bis zum Nachsehen (#86)
     t2 = tabelle.Tabelle('kaputt', 'datei-1', http=g, sleep=lambda x: None)
     with pytest.raises(tabelle.Fehler, match='neu anmelden'):
         t2.call('hallo')
