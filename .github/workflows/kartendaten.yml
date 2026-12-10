@@ -138,16 +138,18 @@ jobs:
         run: |
           ./dist/Kartenscanner.exe --ohne-browser > "$RUNNER_TEMP/scanner.log" 2>&1 &
           state() { curl -sf -X POST -H 'X-Kartenscanner: 1' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8770/api/zustand; }
+          # grep ohne -q: -q hört beim ersten Treffer auf zu lesen, curl kann dann nicht fertig schreiben (Exit 23),
+          # und mit pipefail scheitert der Schritt, obwohl die Seite stimmt
           ok=''
           for i in $(seq 1 90); do
-            if state | grep -q '"bereit": true'; then ok=1; break; fi
+            if state | grep '"bereit": true' > /dev/null; then ok=1; break; fi
             sleep 2
           done
           cat "$RUNNER_TEMP/scanner.log"
           test -n "$ok"
-          curl -sSf http://127.0.0.1:8770/ | grep -q 'Kartenscanner'
-          curl -sSf http://127.0.0.1:8770/qr.svg | grep -q 'xmlns="http://www.w3.org/2000/svg"'
-          curl -sSfk https://127.0.0.1:8771/ | grep -q 'Kartenscanner'
+          curl -sSf http://127.0.0.1:8770/ | grep 'Kartenscanner' > /dev/null
+          curl -sSf http://127.0.0.1:8770/qr.svg | grep 'xmlns="http://www.w3.org/2000/svg"' > /dev/null
+          curl -sSfk https://127.0.0.1:8771/ | grep 'Kartenscanner' > /dev/null
           curl -sSfk -o /dev/null https://127.0.0.1:8771/ca.crt
           test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://127.0.0.1:8771/api/start)" = 403
           taskkill //F //T //IM Kartenscanner.exe || true
