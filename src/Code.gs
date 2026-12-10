@@ -1918,6 +1918,16 @@ function setupSheets_(ss, keepControls, step) {
   let prevName = '';
   try { prevName = ss.getActiveSheet().getName(); } catch (e) { prevName = ''; }
   step('Blätter anlegen');
+  setupPlainSheets_(ss);
+  const missing = setupFormulaSheets_(ss, keepControls, step);
+  removeDefaultSheet_(ss);
+  restoreActiveSheet_(ss, prevName);
+  dropLookups_();
+  return missing;
+}
+
+/** Blätter ohne Formeln: Kopfzeile und Formate. Auch nach der Übernahme, die sie samt alter Kopfzeile kopiert. */
+function setupPlainSheets_(ss) {
   setupDataSheet_(ss);
   setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7]);
   setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3]);
@@ -1925,11 +1935,6 @@ function setupSheets_(ss, keepControls, step) {
   setupHistorySheet_(ss);
   setupCardHistSheet_(ss);
   setupImportSheets_(ss);
-  const missing = setupFormulaSheets_(ss, keepControls, step);
-  removeDefaultSheet_(ss);
-  restoreActiveSheet_(ss, prevName);
-  dropLookups_();
-  return missing;
 }
 
 /** Stehen alle Blätter so, wie dieser Code sie anlegt? Das gilt für eine Kopie der Vorlage dieser Version: Die Vorlage
@@ -1940,13 +1945,15 @@ function sheetsReady_() {
 
 /**
  * Nach der Übernahme in Blätter, die schon stehen (sheetsReady_): statt alles neu aufzubauen nur nachziehen, was von den
- * übernommenen Daten abhängt. Kopfzeile und Formate in Daten, Gruppen (bei Zusatzspalten), Pokédex-Nummern,
- * Seltenheiten, Pokédex-Daten (übernommene Formen), die Sammlung nur bei anderen Zusatzspalten, Zeilenhöhen (Bilder
- * zeigen kam mit) und Platz für die Formeln.
+ * übernommenen Blättern abhängt. Kopfzeilen und Formate der kopierten Blätter (eine alte Version hatte andere),
+ * Gruppen (bei Zusatzspalten), Pokédex-Nummern, Seltenheiten, Pokédex-Daten (übernommene Formen), die Sammlung nur bei
+ * anderen Zusatzspalten, Zeilenhöhen (Bilder zeigen kam mit) und Platz für die Formeln.
  */
 function refreshSheets_(ss, step) {
   step('Blätter an die Daten anpassen');
-  setupDataSheet_(ss);
+  setupPlainSheets_(ss);
+  setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
+  setupRaritySheet_(ss);
   withLock_(afterDataChange_);
   const dd = ss.getSheetByName(SHEETS.dexData);
   if (dd) writeDexStatic_(dd, dexTop_());

@@ -10,8 +10,8 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 ## [1.3.4] – 2026-12-10
 
 - Handy-Scanseite braucht deutlich weniger Strom
-- Kamera am Handy pausiert nach 2 Minuten ohne Foto
-- „Kein Kamerabild?“ am Handy schaltet auf eine Ersatzanzeige um
+- Kamera am Handy pausiert nach 2 Minuten ohne Bewegung
+- „Kein Kamerabild?“ am Handy schaltet auf Ersatzanzeige und zurück
 - Neue Tabelle aus „Neue Version holen“ ist schneller eingerichtet
 - Übernahme baut die Sammlung nicht mehr neu auf
 - Nach „Neue Version holen“ nur noch Link und kurze Schritte

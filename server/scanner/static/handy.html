@@ -152,7 +152,7 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
   <svg id="ovStill" class="ov"></svg>
   <div id="flash"></div>
   <div id="blur">Unscharf: ruhig halten oder etwas weiter weg</div>
-  <button id="blackBtn" onclick="paintMode()">Kein Kamerabild? Hier tippen</button>
+  <button id="blackBtn" onclick="togglePaint()">Kein Kamerabild? Hier tippen</button>
   <div id="nolive"><p id="noliveText"></p><button class="main" onclick="$('file').click()">Kamera-App öffnen</button></div>
   <button id="paused" onclick="resumeCam()">Kamera pausiert, um Strom zu sparen.<br>Tippen zum Weitermachen</button>
   <div id="top" class="bar">
@@ -378,11 +378,12 @@ async function startCam() {
   v.srcObject = st.stream;
   try { await v.play(); } catch (e) { /* startet beim ersten Tippen */ }
   st.gen = (st.gen || 0) + 1;  // alte Mal- und Vorschauschleifen enden
-  if (localStorage.getItem(PAINT_KEY)) paintLoop();
-  else {  // kein Weg zu erkennen, ob das Handy das <video> schwarz lässt: nach dem Start kurz fragen
-    $('blackBtn').style.display = 'block';
-    setTimeout(() => { $('blackBtn').style.display = 'none'; }, 8000);
-  }
+  const paint = !!localStorage.getItem(PAINT_KEY);
+  if (paint) paintLoop();
+  // kein Weg zu erkennen, ob das Handy das <video> schwarz lässt: nach dem Start kurz fragen, im Malmodus den Weg zurück zeigen
+  $('blackBtn').textContent = paint ? 'Kamerabild normal zeigen' : 'Kein Kamerabild? Hier tippen';
+  $('blackBtn').style.display = 'block';
+  setTimeout(() => { $('blackBtn').style.display = 'none'; }, 8000);
   st.track = st.stream.getVideoTracks()[0];
   try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. LIVE mit, sonst gilt die Auflösung nicht mehr
     const fm = st.track.getCapabilities ? st.track.getCapabilities().focusMode : null;
@@ -470,12 +471,14 @@ async function fullPhoto(v) {
   return jpeg(c, 0.92);
 }
 
-/** Das Handy zeigt das <video> schwarz: ab jetzt das Bild selbst malen, das Handy merkt es sich */
-function paintMode() {
-  localStorage.setItem(PAINT_KEY, '1');
+/** Knopf nach dem Kamerastart: Malmodus an (das Handy zeigt das <video> schwarz) oder wieder aus. Das Handy merkt es sich */
+function togglePaint() {
+  const on = !localStorage.getItem(PAINT_KEY);
+  if (on) localStorage.setItem(PAINT_KEY, '1'); else localStorage.removeItem(PAINT_KEY);
   $('blackBtn').style.display = 'none';
   st.gen = (st.gen || 0) + 1;
-  paintLoop();
+  $('screen').width = 0;  // ohne Malen zeigt sich wieder das <video>
+  if (on) paintLoop();
   previewLoop();
 }
 

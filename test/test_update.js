@@ -644,6 +644,7 @@ t.section('Übernahme aus einer alten Tabelle (Version 1.0)');
   ob.getSheetByName('Sammlung').getRange('H4').setValue(true);
   ob.getSheetByName('Verlauf').getRange(2, 1, 1, 5).setValues([[new Date(2026, 9, 1), 12.5, 3, 0, 0]]);
   ob.getSheetByName('Seltenheiten').getRange(2, 2).setValue(99);
+  ob.getSheetByName('Pokédex-Nummern').getRange('F1:G1').clearContent(); // die Spalten „Form von Hand“ kamen erst mit 1.2.2
   // Pokédex-Formen der alten Tabelle (#58): andere Nummern als in der neuen
   const OLD_FORMS = [['6_1', 6, 1, 'base', 'Glurak', 'Charizard', 'charizard'], ['6_2', 6, 2, 'mega', 'Mega-Glurak X', 'Mega Charizard X', 'charizard-mega-x'],
     ['6_3', 6, 3, 'mega', 'Mega-Glurak Y', 'Mega Charizard Y', 'charizard-mega-y']];
@@ -686,6 +687,8 @@ t.section('Übernahme aus einer alten Tabelle (Version 1.0)');
   t.ok('Gruppen neu gebaut', env.groups().length === 2);
   t.ok('Pokédex-Formen: Nummern der alten Tabelle, Formel bleibt (#58)', J(env.values('Pokédex-Formen').slice(1).map(r => r.slice(0, 7))) === J(OLD_FORMS) &&
     !!env.sheet('Pokédex-Formen').getRange('H2').getFormula(), env.values('Pokédex-Formen').slice(0, 5));
+  t.ok('Kopfzeilen kopierter Blätter auf dem Stand dieses Codes', J(env.values('Pokédex-Nummern')[0].slice(5, 7)) === J(['Form von Hand: Karte', 'Form von Hand']),
+    env.values('Pokédex-Nummern')[0]);
   t.ok('Verlauf, Seltenheiten übernommen', env.values('Verlauf').length === 2 && env.values('Verlauf')[1][1] === 12.5 && env.values('Seltenheiten')[1][1] === 99);
   t.ok('eigenes Blatt mit Formel kopiert, leeres nicht', env.sheet('Notizen') && env.sheet('Notizen').getRange('C2').getFormula() === '=B2*2' && !env.sheet('Leer'));
   t.ok('Suchfelder der Sammlung, Bilder zeigen setzt die Zeilenhöhe', env.sheet('Sammlung').getRange('B4').getValue() === 'Glurak' && env.sheet('Sammlung').getRange('H4').getValue() === true &&
