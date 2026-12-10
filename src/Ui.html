@@ -23,6 +23,7 @@
   .row > * { flex: 1; min-width: 0; }
   .btn { padding: 10px 14px; font-size: 15px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; min-height: 44px; }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
   .btn.small { min-height: 44px; min-width: 44px; padding: 6px 10px; font-weight: 600; }
   .btn:disabled { opacity: .35; cursor: default; }
   .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
@@ -2405,13 +2406,14 @@ var UPD_IMAGE_HINT = 'Zeigt Google oben eine gelbe Leiste „Einige Formeln erfo
   'auf Zugriff erlauben klicken. Gemeint sind die Kartenbilder, die Tabelle lädt sie von tcgdex.net. Dabei geht nur die Bildadresse der Karte an tcgdex, ' +
   'deine Sammlung bleibt in der Tabelle. Ohne Freigabe fehlen die Kartenbilder.';
 
-/** Was nach „Neue Version holen“ in der neuen Tabelle zu tun ist. */
+/** Was nach „Neue Version holen“ in der neuen Tabelle zu tun ist: nur Link und Stichpunkte. */
 function updSteps(url) {
-  return '<ol class="rel"><li>' + (url ? updLink(url, 'Neue Tabelle öffnen') : 'Die neue Tabelle öffnen') + '.</li>' +
-    '<li>Dort auf Pokémon > Karten erfassen klicken und den Zugriff erlauben. Google fragt bei jeder neuen Tabelle einmal.</li>' +
-    '<li>' + UPD_IMAGE_HINT + '</li>' +
-    '<li>Die Seitenleiste bietet dir die Übernahme an: Jetzt übernehmen. Danach ist diese Tabelle stillgelegt.</li>' +
-    '<li>Nutzt du die Handy-Seite: In der neuen Tabelle neu bereitstellen (Erweiterungen > Apps Script > Bereitstellen > Neue Bereitstellung > Web-App). Den Link dann in der neuen Tabelle unter Pokémon > Web-App-Link anzeigen einfügen und am Handy als Lesezeichen speichern.</li></ol>';
+  return '<div class="actions"><a class="btn primary" target="_blank" href="' + esc(url) + '">Neue Tabelle öffnen</a></div>' +
+    '<ul class="rel"><li>Dort Pokémon > Karten erfassen, Zugriff erlauben</li>' +
+    '<li>Gelbe Leiste von Google: Zugriff erlauben (für die Kartenbilder)</li>' +
+    '<li>„Jetzt übernehmen“, danach ist diese Tabelle stillgelegt</li>' +
+    '<li>Handy-Seite: in der neuen Tabelle neu bereitstellen</li>' +
+    '<li>Kartenscanner: am PC „Andere Tabelle wählen“</li></ul>';
 }
 
 function updRender() {
@@ -2427,6 +2429,9 @@ function updRender() {
   if (i.outdated) h += '<div class="msg warn">' + updOutdatedText() + '</div>';
   if (i.error) {
     h += '<div class="msg err">Prüfen ging nicht: ' + esc(i.error) + '</div>';
+  } else if (i.available && MODE === 'sidebar' && i.newCopy) {
+    // die neue Tabelle steht schon: statt Neuerungen nur noch, wie es weitergeht
+    h += '<div class="box"><h3>Neue Tabelle mit Version ' + esc(i.newCopy.version) + ' ist angelegt</h3>' + updSteps(i.newCopy.url) + '</div>';
   } else if (i.available) {
     h += '<div class="box"><h3>Neu: Version ' + esc(i.available) + '</h3>';
     (i.newer || []).forEach(function (r) {
@@ -2435,9 +2440,6 @@ function updRender() {
     });
     if (MODE !== 'sidebar') {
       h += '<div class="hint">Die neue Version holst du am Computer: Tabelle öffnen, dann Pokémon > Updates > Nach Updates suchen.</div>';
-    } else if (i.newCopy) {
-      h += '<div class="notes">Die neue Tabelle für Version ' + esc(i.newCopy.version) + ' ist schon angelegt. So geht es weiter:</div>' + updSteps(i.newCopy.url) +
-        '<div class="hint">Hast du sie gelöscht (Papierkorb), kannst du hier danach eine neue anlegen.</div>';
     } else if (i.templateUrl) {
       if (i.copyVersion && i.copyVersion !== i.available) {
         h += '<div class="hint">Für Version ' + esc(i.available) + ' gibt es noch keine Vorlage zum Kopieren. „Neue Version holen“ legt Version ' + esc(i.copyVersion) + ' an.</div>';
@@ -2447,7 +2449,7 @@ function updRender() {
     } else {
       h += '<div class="hint">Für diese Version gibt es noch keine Vorlage zum Kopieren.' + (i.guideUrl ? ' Du kannst sie ' + updLink(i.guideUrl, 'von Hand einfügen') + '.' : '') + '</div>';
     }
-    if (MODE === 'sidebar' && i.guideUrl && (i.newCopy || i.templateUrl)) {
+    if (MODE === 'sidebar' && i.guideUrl && i.templateUrl) {
       h += '<div class="hint">Oder ' + updLink(i.guideUrl, 'von Hand aktualisieren') + ': Dann bleiben Tabelle und Handy-Link gleich, du fügst den Code aber selbst ein.</div>';
     }
     h += '</div>';
@@ -2488,9 +2490,12 @@ function updCopy() {
 
 function updCopyResult(r) {
   if (r.state === 'copied') {
-    setMsg('updMsg', esc(r.message) + updSteps(r.url), 'ok');
-    // der Bereich darüber zeigt die Schritte gleich selbst („schon angelegt“): hier dann nur die Meldung
-    updLoad(false).then(function (info) { if (!updBusy && info && info.newCopy && info.newCopy.url === r.url) setMsg('updMsg', esc(r.message), 'ok'); });
+    // statt der Neuerungen gleich Link und Stichpunkte; kennt der Bereich die neue Tabelle nicht, stehen sie hier
+    var shown = function (info) { return !!(info && info.available && info.newCopy && info.newCopy.url === r.url); };
+    if (UPD && UPD.available) UPD.newCopy = { url: r.url, version: r.version };
+    updRender();
+    setMsg('updMsg', shown(UPD) ? '' : updSteps(r.url), 'ok');
+    updLoad(false).then(function (info) { if (!updBusy) setMsg('updMsg', shown(info || UPD) ? '' : updSteps(r.url), 'ok'); });
   } else if (r.state === 'none') {
     setMsg('updMsg', esc(r.message), 'ok');
     // die Liste auf GitHub hat sich geändert: Leiste und Bereich neu zeichnen; sagt der Bereich dasselbe, Meldung weg

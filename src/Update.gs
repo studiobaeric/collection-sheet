@@ -295,7 +295,8 @@ function updMakeCopy_(ch, rel) {
 // 3. Übernahme aus einer alten Tabelle
 // ---------------------------------------------------------------------------
 // Für eine neue Kopie der Vorlage: alle Daten der alten Tabelle 1:1 in diese (leere) Tabelle holen, danach
-// die alte stilllegen. Generierte Blätter (Sammlung, Gruppen, Pokédex …) baut setupSheets_ neu auf.
+// die alte stilllegen. Generierte Blätter (Sammlung, Gruppen, Pokédex …) passt refreshSheets_ an, wenn sie von genau diesem
+// Code stammen (Kopie der Vorlage), sonst baut setupSheets_ sie neu auf.
 // Ein Lauf steht in TAKE_RUN ({from, url, at, own, failed}). Bricht er ab, lässt er sich wiederholen: Die Werte
 // werden neu kopiert, eigene Blätter des abgebrochenen Laufs vorher gelöscht. TAKEN_FROM kommt erst ganz am Ende.
 
@@ -570,8 +571,10 @@ function updTakeoverRun_(url) {
   const tool = updOldToolSheets_(st);
   const toCopy = updTakeoverSheets_().filter(function (n) { return tool[n] && old.getSheetByName(n); });
   const ownSheets = updOwnSheets_(old, st);
-  // Schritte: Blätter, eigene Blätter, Datenformat, 4 aus setupSheets_, Auslöser, Freigaben, Stilllegen
-  const total = toCopy.length + ownSheets.length + 8;
+  // Kopie der Vorlage mit genau diesem Code: Die Blätter stehen schon, nur anpassen statt neu aufbauen (refreshSheets_)
+  const ready = sheetsReady_();
+  // Schritte: Blätter, eigene Blätter, Datenformat, 4 aus setupSheets_ (1 aus refreshSheets_), Auslöser, Freigaben, Stilllegen
+  const total = toCopy.length + ownSheets.length + (ready ? 5 : 8);
   let stepNr = 0;
   const step = function (text) { updTakeStep_(++stepNr, total, text); };
   let started = false;
@@ -642,7 +645,7 @@ function updTakeoverRun_(url) {
       VIEW_EXTRAS: JSON.stringify((Array.isArray(extras) ? extras : []).map(String).filter(function (n) { return have.indexOf(n) >= 0; })),
       PRERELEASES: st.map.PRERELEASES === '1' ? '1' : ''
     });
-    setupSheets_(ss, true, step);
+    if (ready) refreshSheets_(ss, step); else setupSheets_(ss, true, step);
     showDashboard_(); // die übernommene Tabelle startet im Dashboard (#28)
     step('Auslöser einrichten');
     setupTriggers_();

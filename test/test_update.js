@@ -308,6 +308,7 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
   tpl.ctx.settingSet_('PRERELEASES', '1'); // die Vorlage hat Vorabversionen an, die alte Tabelle nicht
   t.ok('Vorlage: Version 1.1.0, ohne Karten, mit Liste ihrer Blätter', settingOf(tpl.ss, 'CODE_VERSION') === '1.1.0' && tpl.data().length === 0 &&
     JSON.parse(settingOf(tpl.ss, 'TOOL_SHEETS')).indexOf('Seltenheiten') >= 0);
+  tpl.sheet('Sammlung').getRange('A3').setValue('Marke'); // verschwindet, sobald die Sammlung neu aufgebaut wird
   const r = old.uiCall('updateCopy');
   t.ok('angelegt: Zustand, Name, Ordner', r.state === 'copied' && r.version === '1.1.0' && r.name === 'Meine Karten (neu, Version 1.1.0)' &&
     old.backups.length === 1 && old.backups[0].folder === 'ROOT' && /\/d\/BACKUP/.test(r.url), r);
@@ -332,6 +333,8 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
   neu.ctx.kartenErfassen();
   t.ok('neu: Seitenleiste richtet ein und startet mit der Übernahme', neu.triggers.length === 3 && !!neu.setting('SETUP_AT') &&
     neu.templates[neu.templates.length - 1].start === 'takeover', neu.triggers.map(x => x.fn));
+  t.ok('neu: Blätter der Vorlage bleiben stehen, Sets und Übersetzung kommen mit der Übernahme', neu.sheet('Sammlung').getRange('A3').getValue() === 'Marke' &&
+    !neu.fetchLog.some(u => /\/sets$|pokeapi/i.test(u)), neu.fetchLog);
   const ni = neu.uiCall('getUpdateInfo', false);
   t.ok('neu: pendingTake = alte Tabelle, nichts Neueres', ni.pendingTake === old.ss.getUrl() && ni.installed === '1.1.0' && ni.available === '', ni);
   const p = neu.uiCall('takeoverPreview', ni.pendingTake);
@@ -342,6 +345,8 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
   const re = neu.run('UPD_OLD_RE');
   t.eq('Endung „(alt …)“ erkannt, andere Klammern bleiben (#62)', ['X (alt)', 'X (alt 1.2.2)', 'X (alt 1.3.0-beta.1)', 'X (alt 2)', 'X (alt) (neu)', 'X (Alt 1.2.2)'].map(n => n.replace(re, '')),
     ['X', 'X', 'X', 'X (alt 2)', 'X (alt) (neu)', 'X (Alt 1.2.2)']);
+  t.ok('neu: Sammlung nur angepasst, nicht neu aufgebaut; Gruppen rechnen die übernommenen Karten', neu.sheet('Sammlung').getRange('A3').getValue() === 'Marke' &&
+    neu.groups().length === 2, neu.groups().length);
   t.ok('neu: Daten, Suchfeld, keine ausstehende Übernahme mehr', neu.data().length === 2 && neu.sheet('Sammlung').getRange('B4').getValue() === 'Glurak' &&
     neu.uiCall('getUpdateInfo', false).pendingTake === '' && neu.setting('TAKEN_FROM') === old.ss.getUrl() && neu.setting('TAKE_RUN') === '');
   t.ok('neu: Vorabversionen wie in der alten Tabelle (aus)', neu.setting('PRERELEASES') === '');
@@ -668,6 +673,7 @@ t.section('Übernahme aus einer alten Tabelle (Version 1.0)');
     steps[steps.length - 1][0] === steps[0][1] && steps[0][2] === 'Blatt „Daten“' && steps.some(x => x[2] === 'eigenes Blatt „Notizen“') &&
     steps[steps.length - 1][2] === 'Alte Tabelle stilllegen', steps);
   t.ok('Fortschritt danach leer', env.uiCall('takeoverProgress') === null);
+  t.ok('Blätter mit diesem Code: angepasst statt neu aufgebaut', steps.some(x => x[2] === 'Blätter an die Daten anpassen') && !steps.some(x => /aufbauen/.test(x[2])), steps.map(x => x[2]));
   t.ok('Übernahme: Meldung', r.cards === 2 && /2 Einträge/.test(r.message) && J(r.own) === J(['Notizen']), r);
   t.ok('ab 1.0: legt sich selbst still', /jetzt stillgelegt/.test(r.message) && r.noteSheet === 'Übernommen' &&
     settingOf(ob, 'TAKEN_OVER_SHEET') === 'Übernommen');
@@ -682,7 +688,8 @@ t.section('Übernahme aus einer alten Tabelle (Version 1.0)');
     !!env.sheet('Pokédex-Formen').getRange('H2').getFormula(), env.values('Pokédex-Formen').slice(0, 5));
   t.ok('Verlauf, Seltenheiten übernommen', env.values('Verlauf').length === 2 && env.values('Verlauf')[1][1] === 12.5 && env.values('Seltenheiten')[1][1] === 99);
   t.ok('eigenes Blatt mit Formel kopiert, leeres nicht', env.sheet('Notizen') && env.sheet('Notizen').getRange('C2').getFormula() === '=B2*2' && !env.sheet('Leer'));
-  t.ok('Suchfelder der Sammlung', env.sheet('Sammlung').getRange('B4').getValue() === 'Glurak' && env.sheet('Sammlung').getRange('H4').getValue() === true);
+  t.ok('Suchfelder der Sammlung, Bilder zeigen setzt die Zeilenhöhe', env.sheet('Sammlung').getRange('B4').getValue() === 'Glurak' && env.sheet('Sammlung').getRange('H4').getValue() === true &&
+    env.sheet('Sammlung').rowHeights[6] === 90);
   t.ok('Einstellungen: PRERELEASES ja, WEBAPP_URL nein, TAKEN_FROM', env.setting('PRERELEASES') === '1' && !env.setting('WEBAPP_URL') &&
     env.setting('TAKEN_FROM') === ob.getUrl() && /^\d\d\.\d\d\.\d{4} \d\d:\d\d$/.test(env.setting('TAKEN_AT')));
   t.ok('alte Tabelle: TAKEN_OVER_BY und erstes Blatt „Übernommen“', settingOf(ob, 'TAKEN_OVER_BY') === env.ss.getUrl() && ob.getSheets()[0].getName() === 'Übernommen' &&
@@ -695,6 +702,27 @@ t.section('Übernahme aus einer alten Tabelle (Version 1.0)');
   t.ok('Sperre frei', env.lock.depth === 0 && env.lock.nested === 0);
   // zweites Mal: Tabelle hat jetzt Karten
   t.throws('nicht in eine Tabelle mit Karten', () => env.uiCall('takeoverPreview', url), /schon Karten/);
+}
+
+// ---------------------------------------------------------------------------
+t.section('Übernahme in eine Tabelle, deren Blätter von anderem Code stammen: alles neu aufbauen');
+{
+  const W = makeWorld();
+  const old = setupEnv(W, { id: OLD_ID });
+  old.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'base', condition: 'NM', qty: 1 });
+  const env = setupEnv(W);
+  env.sources[OLD_ID] = old.ss;
+  env.ctx.settingSet_('CODE_VERSION', '0.9.0');
+  env.sheet('Sammlung').getRange('A3').setValue('Marke');
+  const steps = [];
+  env.ctx.__steps = steps;
+  env.ctx.__put = env.ctx.updTakeStep_;
+  env.run('updTakeStep_ = function (n, total, text) { __steps.push([n, total, text]); __put(n, total, text); }');
+  const r = env.uiCall('takeoverRun', OLD_ID);
+  t.ok('Schritte des Neuaufbaus, Zählung stimmt', r.cards === 1 && ['Blätter anlegen', 'Sammlung aufbauen', 'Pokédex aufbauen', 'Dashboard aufbauen']
+    .every(x => steps.some(s => s[2] === x)) && steps.every((x, i) => x[0] === i + 1 && x[1] === steps.length), steps);
+  t.ok('Sammlung neu aufgebaut, Stand dieses Codes', env.sheet('Sammlung').getRange('A3').getValue() === '' && env.setting('CODE_VERSION') === env.run('TOOL_VERSION') &&
+    env.groups().length === 1);
 }
 
 // ---------------------------------------------------------------------------

@@ -1593,16 +1593,23 @@ function boot(mode, opts) {
       E.btn($('updInfo'), 'Neue Version holen').disabled);
     E.S.updInfo.newCopy = { url: 'https://docs.google.com/spreadsheets/d/NEUNEU/edit', version: '1.1.0' };
     await E.respond('updateCopy');
-    const m = $('updMsg');
-    ok('angelegt: Meldung, Link, Schritte', m.querySelector('.msg.ok') && m.querySelector('a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]') &&
-      /Karten erfassen/.test(m.textContent) && /Jetzt übernehmen/.test(m.textContent) && /Neue Bereitstellung/.test(m.textContent) &&
-      /gelbe Leiste/.test(m.textContent) && /Zugriff erlauben/.test(m.textContent) && /tcgdex\.net/.test(m.textContent) && !E.btn($('updInfo'), 'Neue Version holen').disabled);
+    const newLink = '#paneUpd a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]';
+    const compact = () => {
+      const t = $('updInfo').textContent;
+      return /Neue Tabelle mit Version 1\.1\.0 ist angelegt/.test(t) && !!$('updInfo').querySelector('a.btn[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]') &&
+        /Karten erfassen/.test(t) && /Gelbe Leiste/.test(t) && /Jetzt übernehmen/.test(t) && /Handy-Seite/.test(t) && /Andere Tabelle wählen/.test(t) &&
+        !/Neu: Version|Zweiter Punkt|von Hand|Papierkorb/.test(t) && !E.btn($('updInfo'), 'Neue Version holen') && E.doc.querySelectorAll(newLink).length === 1;
+    };
+    ok('angelegt: gleich Link und Stichpunkte statt der Neuerungen, keine Meldung', compact() && $('updMsg').textContent === '', $('updInfo').innerHTML);
     ok('danach: getUpdateInfo neu', E.calls('getUpdateInfo').length === 1);
     await E.respond('getUpdateInfo');
-    ok('Bereich: Kopie schon angelegt, Link, kein Knopf für eine zweite', /schon angelegt/.test($('updInfo').textContent) && /Papierkorb/.test($('updInfo').textContent) &&
-      $('updInfo').querySelector('a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]') && !E.btn($('updInfo'), 'Noch einmal anlegen') && !E.btn($('updInfo'), 'Neue Version holen'));
-    ok('Schritte und Link nur einmal, Meldung bleibt', E.doc.querySelectorAll('#paneUpd ol.rel').length === 1 &&
-      E.doc.querySelectorAll('#paneUpd a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]').length === 1 && /liegt im selben Ordner/.test($('updMsg').textContent));
+    ok('nach dem Laden: dasselbe, Link nur einmal', compact() && $('updMsg').textContent === '');
+    // kennt der Bereich die neue Tabelle nicht (die Liste auf GitHub hinkt hinterher), stehen Link und Stichpunkte in der Meldung
+    E.S.updInfo.newCopy = null;
+    E.win.updCopyResult({ state: 'copied', url: 'https://docs.google.com/spreadsheets/d/NEU2/edit', version: '1.1.0' });
+    await E.respond('getUpdateInfo');
+    ok('Bereich ohne neue Tabelle: Link und Stichpunkte in der Meldung', !!$('updMsg').querySelector('.msg.ok a.btn[href="https://docs.google.com/spreadsheets/d/NEU2/edit"]') &&
+      /Jetzt übernehmen/.test($('updMsg').textContent) && !!E.btn($('updInfo'), 'Neue Version holen'));
     // Zustände
     const states = [
       [{ state: 'none', message: 'Du hast schon die neueste Version (1.1.0).' }, m => m.querySelector('.msg.ok') && /neueste/.test(m.textContent)],

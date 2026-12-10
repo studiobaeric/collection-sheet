@@ -1863,7 +1863,12 @@ function setupAll_() {
       'Bitte füge den Code der neueren Version wieder ein (Erweiterungen > Apps Script).');
     return '';
   }
-  const step = busySteps_('Einrichtung', 6);
+  // Kopie der Vorlage (oder einer Tabelle) mit genau diesem Code: Die Blätter stehen schon. Wartet sie auf eine
+  // Übernahme, bringt die Sets, Übersetzung und Formen aus der alten Tabelle mit, also nichts laden.
+  const ready = sheetsReady_();
+  let take = false;
+  try { take = !!updPendingTake_(); } catch (e) { /* ohne Update.gs: Sets laden wie bisher */ }
+  const step = busySteps_('Einrichtung', 2 + (ready ? 0 : 4) - (take ? 1 : 0));
   let dashMissing;
   try {
     step('Tabelle vorbereiten');
@@ -1877,7 +1882,7 @@ function setupAll_() {
       return '';
     }
     ensureSettings_();
-    dashMissing = setupSheets_(ss, false, step);
+    if (!ready) dashMissing = setupSheets_(ss, false, step);
     showDashboard_(); // eine neue Tabelle startet im Dashboard (#28)
     setupTriggers_();
   } catch (e) {
@@ -1887,11 +1892,13 @@ function setupAll_() {
   settingsSetMany_({ CODE_VERSION: TOOL_VERSION, TOOL_SHEETS: JSON.stringify(toolSheetNames_()), SETUP_AT: Utilities.formatDate(new Date(), tz_(), 'dd.MM.yyyy HH:mm') });
   let msg = 'Einrichtung fertig.';
   if (dashMissing) msg += ' ' + DASH_LOAD_FAILED;
-  try {
-    step('Sets und Übersetzung von tcgdex laden');
-    msg += ' ' + buildTranslationAndSets_();
-  } catch (e) {
-    msg += ' Sets und Übersetzung konnten nicht geladen werden (' + e.message + '). Bitte später „Pokémon > Übersetzung und Sets aktualisieren" starten.';
+  if (!take) {
+    try {
+      step('Sets und Übersetzung von tcgdex laden');
+      msg += ' ' + buildTranslationAndSets_();
+    } catch (e) {
+      msg += ' Sets und Übersetzung konnten nicht geladen werden (' + e.message + '). Bitte später „Pokémon > Übersetzung und Sets aktualisieren" starten.';
+    }
   }
   notifyDone_(msg);
   return msg;
@@ -1919,6 +1926,33 @@ function setupSheets_(ss, keepControls, step) {
   restoreActiveSheet_(ss, prevName);
   dropLookups_();
   return missing;
+}
+
+/** Stehen alle Blätter so, wie dieser Code sie anlegt? Das gilt für eine Kopie der Vorlage dieser Version: Die Vorlage
+ *  wird vor jeder Veröffentlichung mit genau diesem Code eingerichtet (CODE_VERSION steht erst nach setupSheets_). */
+function sheetsReady_() {
+  return settingGet_('CODE_VERSION') === TOOL_VERSION && !missingToolSheets_().length;
+}
+
+/**
+ * Nach der Übernahme in Blätter, die schon stehen (sheetsReady_): statt alles neu aufzubauen nur nachziehen, was von den
+ * übernommenen Daten abhängt. Kopfzeile und Formate in Daten, Gruppen (bei Zusatzspalten), Pokédex-Nummern,
+ * Seltenheiten, Pokédex-Daten (übernommene Formen), die Sammlung nur bei anderen Zusatzspalten, Zeilenhöhen (Bilder
+ * zeigen kam mit) und Platz für die Formeln.
+ */
+function refreshSheets_(ss, step) {
+  step('Blätter an die Daten anpassen');
+  setupDataSheet_(ss);
+  withLock_(afterDataChange_);
+  const dd = ss.getSheetByName(SHEETS.dexData);
+  if (dd) writeDexStatic_(dd, dexTop_());
+  const view = ss.getSheetByName(SHEETS.view);
+  const want = VIEW_HEADERS.concat(getViewExtras_());
+  const have = view.getRange(5, 1, 1, want.length + 1).getValues()[0];
+  if (have.slice(0, want.length).join('\n') !== want.join('\n') || have[want.length] !== '') setupViewSheet_(ss, true);
+  else applyRowHeights_(view);
+  ensureFormulaRoom_();
+  dropLookups_();
 }
 
 /**
