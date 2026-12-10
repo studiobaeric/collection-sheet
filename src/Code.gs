@@ -1807,10 +1807,14 @@ function onEdit(e) {
  */
 function beiStrukturAenderung(e) {
   // zuerst: auch eine stillgelegte Tabelle sagt dem Kartenscanner noch, wo es weitergeht (scannerApi_)
-  try { scannerInbox_(); } catch (err) { console.log('Kartenscanner-Eingang: ' + (err && err.message ? err.message : err)); }
+  let scanner = false;
+  try { scanner = scannerInbox_(); } catch (err) { console.log('Kartenscanner-Eingang: ' + (err && err.message ? err.message : err)); }
   try {
     if (takenOverBy_()) { stopTriggers_(); return; }
     const type = String((e && e.changeType) || '');
+    // die Änderung war (fast sicher) die Anfrage des Kartenscanners im Eingang; Daten hat scannerSeite_ schon wie beim
+    // Hinzufügen gespeichert. Nachziehen hielte nur die Skriptsperre fest, auf die die nächste Seite wartet (#86).
+    if (scanner) { console.log('Änderung ' + type + ' vom Kartenscanner: nichts nachzuziehen'); return; }
     if (['REMOVE_ROW', 'REMOVE_COLUMN', 'INSERT_COLUMN', 'OTHER'].indexOf(type) < 0) return;
     dropLookups_(); // vielleicht in einem der Blätter hinter den Nachschlagewerten
     afterEdit_();
@@ -4068,34 +4072,47 @@ function addFreeCard(req) {
 // Kartenscanner-Eingang: ID, Art 'anfrage', Teil, Teile, Zeit (ms), Text ('~' + Stück des JSON, das '~' hält die Zelle
 // immer Text). beiStrukturAenderung (onChange) und alle 5 Minuten kartenscannerEingang beantworten sie mit scannerApi_;
 // die Antwort ({ok: true, …} oder {ok: false, fehler}) kommt als Zeilen mit Art 'antwort' unten dazu. Wegräumen tut nur
-// das Sheet: beantwortete Anfragen gleich, Antworten nach 15 Minuten, unvollständige Anfragen nach einer Stunde.
+// das Sheet: beantwortete Anfragen gleich, Antworten nach 2 Minuten (der Scanner holt sie nach Sekunden ab),
+// unvollständige Anfragen nach einer Stunde. Jede Anfrage schreibt eine Zeile ins Protokoll der Ausführung (#86).
 
 const SCANNER_STALE = 'Die Sammlung hat sich inzwischen geändert. Bitte am PC noch einmal übernehmen.';
 const INBOX_HEADERS = ['ID', 'Art', 'Teil', 'Teile', 'Zeit', 'Text'];
 const INBOX_CHUNK = 40000; // eine Zelle fasst 50.000 Zeichen
-const INBOX_KEEP_MS = 15 * 60 * 1000;
+const INBOX_KEEP_MS = 2 * 60 * 1000;
 const INBOX_STALE_MS = 60 * 60 * 1000;
 const INBOX_RUN_MS = 4 * 60 * 1000; // unter den 6 Minuten, die ein Skriptlauf darf
+const INBOX_ACTIVE_MS = 30 * 1000; // so lange nach einer Antwort gilt eine Strukturänderung als die des Kartenscanners
 
-/** Zeitauslöser alle 5 Minuten: holt Anfragen nach, für die onChange nicht ausgelöst hat. */
+/** Zeitauslöser alle 5 Minuten: holt Anfragen nach, für die onChange nicht ausgelöst hat, und räumt Altes weg. */
 function kartenscannerEingang() {
   try {
-    scannerInbox_();
+    scannerInbox_(true);
   } catch (e) { console.log('Kartenscanner-Eingang: ' + (e && e.message ? e.message : e)); }
 }
 
-/** Alle wartenden Anfragen beantworten, bis keine mehr kommt (höchstens INBOX_RUN_MS). */
-function scannerInbox_() {
+/**
+ * Alle wartenden Anfragen beantworten, bis keine mehr kommt (höchstens INBOX_RUN_MS). Ohne offene Anfrage (und ohne
+ * tidy, das auch Altes wegräumt) wartet der Lauf nicht auf die Sperre: Solche Läufe kosteten sonst bis zu 20 Sekunden
+ * Auslöser-Zeit für nichts (#86). -> true, wenn der Kartenscanner gerade aktiv ist (offene Anfrage oder frische Antwort)
+ */
+function scannerInbox_(tidy) {
   const sh = ss_().getSheetByName(SHEETS.inbox);
-  if (!sh || sh.getLastRow() < 2) return;
+  const last = sh ? sh.getLastRow() : 0;
+  if (last < 2) return false;
+  const now = Date.now();
+  const rows = sh.getRange(2, 2, last - 1, 4).getValues(); // Art, Teil, Teile, Zeit: ohne die langen Texte
+  const open = rows.some(function (r) { return r[0] === 'anfrage'; });
+  const active = open || rows.some(function (r) { return r[0] === 'antwort' && now - (Number(r[3]) || 0) < INBOX_ACTIVE_MS; });
+  if (!open && !tidy) return active;
   const lock = LockService.getDocumentLock(); // nicht die Skriptsperre: die nimmt scannerSeite_ selbst
-  if (!lock.tryLock(20000)) return; // ein anderer Lauf arbeitet gerade und liest danach noch einmal
+  if (!lock.tryLock(20000)) return active; // ein anderer Lauf arbeitet gerade und liest danach noch einmal
   try {
     const t0 = Date.now();
     while (scannerInboxRound_(sh) && Date.now() - t0 < INBOX_RUN_MS) { /* weiter, solange etwas kam */ }
   } finally {
     lock.releaseLock();
   }
+  return active;
 }
 
 /** Eine Runde: jede vollständige Anfrage beantworten, Altes wegräumen. -> true, wenn eine beantwortet wurde */
@@ -4121,10 +4138,11 @@ function scannerInboxRound_(sh) {
       if (now - parts[0].zeit > INBOX_STALE_MS) parts.forEach(function (p) { drop.push(p.i); });
       return;
     }
-    let res;
+    let res, req = null;
+    try { req = JSON.parse(parts.map(function (p) { return p.text.replace(/^~/, ''); }).join('')); } catch (x) { /* unten */ }
+    // Zeitprotokoll: wie lange die Anfrage lag (Uhr des PCs gegen die von Google) und was das Sheet wie lange tat
+    tmrStart_('Kartenscanner ' + (req && typeof req === 'object' ? String(req.aktion) : '?') + ', wartete ' + (Date.now() - parts[0].zeit) + ' ms,');
     try {
-      let req = null;
-      try { req = JSON.parse(parts.map(function (p) { return p.text.replace(/^~/, ''); }).join('')); } catch (x) { /* unten */ }
       if (!req || typeof req !== 'object') throw new Error('Unlesbare Anfrage.');
       res = scannerApi_(req);
       res.ok = true;
@@ -4137,6 +4155,8 @@ function scannerInboxRound_(sh) {
       sh.appendRow([id, 'antwort', j + 1, k, Date.now(), '~' + text.slice(j * INBOX_CHUNK, (j + 1) * INBOX_CHUNK)]);
     }
     SpreadsheetApp.flush(); // gleich sichtbar, nicht erst am Ende des Laufs
+    tmrStep_('Antwort');
+    tmrDone_();
     parts.forEach(function (p) { drop.push(p.i); });
     done = true;
   });
@@ -4215,6 +4235,7 @@ function scannerSeite_(req) {
   const prev = addRidGet_('scan-' + rid);
   if (prev) return { rows: scannerRows_(dataStore_()), meldung: prev.meldung };
   const cards = scannerCards_(ops); // vor der Sperre, wie beim Hinzufügen
+  tmrStep_('tcgdex');
   const res = withLock_(function () {
     const again = addRidGet_('scan-' + rid);
     if (again) return { prev: again };
