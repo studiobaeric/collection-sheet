@@ -4,6 +4,21 @@
   "guideUrl": "https://github.com/studiobaeric/collection-sheet#von-hand-aktualisieren",
   "releases": [
     {
+      "version": "1.3.4",
+      "tag": "v1.3.4",
+      "date": "2026-12-10",
+      "prerelease": false,
+      "schema": "2",
+      "notes": [
+        "Handy-Scanseite braucht deutlich weniger Strom",
+        "Kamera am Handy pausiert nach 2 Minuten ohne Foto",
+        "„Kein Kamerabild?“ am Handy schaltet auf eine Ersatzanzeige um",
+        "Neue Tabelle aus „Neue Version holen“ ist schneller eingerichtet",
+        "Übernahme baut die Sammlung nicht mehr neu auf",
+        "Nach „Neue Version holen“ nur noch Link und kurze Schritte"
+      ]
+    },
+    {
       "version": "1.3.3",
       "tag": "v1.3.3",
       "date": "2026-12-09",
