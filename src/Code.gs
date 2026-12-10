@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.3.2
+ *  Pokémon-Sammlung · Version 1.3.3
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -34,7 +34,7 @@
 const API = 'https://api.tcgdex.net/v2/';
 
 // Version dieses Codes (Releases auf GitHub, siehe Update.gs). Vorabversionen z. B. '1.1.0-beta.1'.
-const TOOL_VERSION = '1.3.2';
+const TOOL_VERSION = '1.3.3';
 
 const SHEETS = {
   dash: 'Dashboard',
@@ -52,6 +52,7 @@ const SHEETS = {
   dexIds: 'Pokédex-Nummern',
   dexForms: 'Pokédex-Formen',
   rarity: 'Seltenheiten',
+  inbox: 'Kartenscanner-Eingang',
   settings: 'Tool-Einstellungen',
   takenOver: 'Übernommen'
 };
@@ -1316,7 +1317,7 @@ const SETTING_SHEET_ID = 'Tabellen-ID';
 const SETTINGS_LOCAL = ['WEBAPP_URL', 'NEW_COPY_URL', 'NEW_COPY_VERSION', 'TAKE_FROM', 'TAKE_RUN',
   'TAKEN_OVER_BY', 'TAKEN_OVER_AT', 'TAKEN_OVER_SHEET', 'TAKEN_FROM', 'TAKEN_AT', 'SETUP_AT', 'NIGHTLY_AT', 'FILE_VERSIONS'];
 /** Auslöser des Tools. Die Namen bleiben über alle Versionen gleich, sonst laufen alte Auslöser ins Leere. */
-const TRIGGER_HANDLERS = ['naechtlicherPreislauf', 'continuePriceRun', 'beiStrukturAenderung'];
+const TRIGGER_HANDLERS = ['naechtlicherPreislauf', 'continuePriceRun', 'beiStrukturAenderung', 'kartenscannerEingang'];
 /**
  * Die Vorlage (templateUrl in releases/channel.json) hat keine Auslöser und keine SPREADSHEET_ID: Sie holt nachts keine
  * Preise, und Kopien bringen nichts davon mit. Das macht der Code dort selbst, statt dass es jemand von Hand löscht (#67).
@@ -1554,7 +1555,6 @@ function onOpen() {
   menu
     .addItem('Ansicht neu aufbauen', 'ansichtNeuAufbauen')
     .addItem('Web-App-Link anzeigen', 'webAppLinkAnzeigen')
-    .addItem('Kartenscanner verbinden', 'kartenscannerVerbinden')
     .addToUi();
   // Startseite ist das Dashboard (Google öffnet sonst das zuletzt offene Blatt); ein verstecktes bleibt versteckt
   showDashboard_();
@@ -1604,9 +1604,6 @@ function importAnzeigen() {
 }
 
 function doGet() {
-  // Mit dem Kartenscanner (#70) steht eine Bereitstellung auf Zugriff „Jeder“: Seiten bekommt dann nur, wer das Skript
-  // selbst ausführt (der Besitzer, oder jeder bei „Ausführen als: Nutzer, der zugreift“), sonst nur einen Hinweis ohne Seite
-  if (scannerConn_() && !isOwnerVisit_()) return ContentService.createTextOutput('Diese Adresse gehört zum Kartenscanner am PC.');
   const gone = missingFilesText_();
   if (gone) return infoPage_(gone);
   if (takenOverBy_()) return takenOverPage_(true).addMetaTag('viewport', 'width=device-width, initial-scale=1');
@@ -1809,6 +1806,8 @@ function onEdit(e) {
  * z. B. eine Zusatzspalte, die jetzt an anderer Stelle steht. Ein leeres Einfügen von Zeilen ändert nichts.
  */
 function beiStrukturAenderung(e) {
+  // zuerst: auch eine stillgelegte Tabelle sagt dem Kartenscanner noch, wo es weitergeht (scannerApi_)
+  try { scannerInbox_(); } catch (err) { console.log('Kartenscanner-Eingang: ' + (err && err.message ? err.message : err)); }
   try {
     if (takenOverBy_()) { stopTriggers_(); return; }
     const type = String((e && e.changeType) || '');
@@ -1911,6 +1910,7 @@ function setupSheets_(ss, keepControls, step) {
   setupDataSheet_(ss);
   setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7]);
   setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3]);
+  setupSimpleSheet_(ss, SHEETS.inbox, INBOX_HEADERS, [0, 1, 5]);
   setupHistorySheet_(ss);
   setupCardHistSheet_(ss);
   setupImportSheets_(ss);
@@ -1965,7 +1965,7 @@ function repairSetup_() {
       setupTriggers_(); // löscht in der Vorlage nur Auslöser, die eine ältere Version dort angelegt hat
     } else if (triggersMissing_()) {
       setupTriggers_();
-      notify_('Die Auslöser für den nächtlichen Preislauf und für Änderungen im Blatt Daten sind wieder eingerichtet.');
+      notify_('Die Auslöser für den nächtlichen Preislauf, für Änderungen im Blatt Daten und für den Kartenscanner sind wieder eingerichtet.');
     }
   } catch (e) {
     notifyDone_('Reparatur ging nicht: ' + e.message); // die Seitenleiste öffnet trotzdem
@@ -1982,13 +1982,13 @@ function missingToolSheets_() {
 
 /**
  * Fehlen die Auslöser? Sie gehören dem Konto, das sie angelegt hat, und jedes Konto sieht nur seine eigenen. Hat dieses
- * Konto den nächtlichen Preislauf, fehlt höchstens der Auslöser „bei Änderung“. Sonst fehlt der Preislauf erst, wenn die
+ * Konto den nächtlichen Preislauf, fehlen höchstens „bei Änderung“ und der Kartenscanner-Eingang (seit 1.3.3). Sonst fehlt der Preislauf erst, wenn die
  * Tabelle Karten hat und es seit drei Tagen weder eine Einrichtung noch einen Preislauf gab (Stempel NIGHTLY_AT oder ein
  * Tag im Verlauf). So legt ein zweites Konto mit Zugriff keinen doppelten Preislauf an, und die Vorlage bleibt ohne.
  */
 function triggersMissing_() {
   const own = ScriptApp.getProjectTriggers().map(function (t) { return t.getHandlerFunction(); });
-  if (own.indexOf('naechtlicherPreislauf') >= 0) return own.indexOf('beiStrukturAenderung') < 0;
+  if (own.indexOf('naechtlicherPreislauf') >= 0) return own.indexOf('beiStrukturAenderung') < 0 || own.indexOf('kartenscannerEingang') < 0;
   const since = Date.now() - 3 * 24 * 3600 * 1000;
   if (dayStampTime_(settingGet_('SETUP_AT')) > since || dayStampTime_(settingGet_('NIGHTLY_AT')) > since) return false;
   const data = ss_().getSheetByName(SHEETS.data);
@@ -3028,6 +3028,9 @@ function setupTriggers_() {
   // Zeilen löschen im Blatt Daten löst kein onEdit aus, nur diesen Trigger
   deleteTriggersFor_('beiStrukturAenderung');
   ScriptApp.newTrigger('beiStrukturAenderung').forSpreadsheet(ss_()).onChange().create();
+  // Kartenscanner-Eingang (#81): onChange antwortet sofort, dieser holt nach, falls es bei einem API-Schreiben nicht auslöst
+  deleteTriggersFor_('kartenscannerEingang');
+  ScriptApp.newTrigger('kartenscannerEingang').timeBased().everyMinutes(5).create();
 }
 
 // ---------------------------------------------------------------------------
@@ -4023,44 +4026,103 @@ function addFreeCard(req) {
 // 5c. Kartenscanner am PC (#70)
 // ---------------------------------------------------------------------------
 // Kartenscanner.exe (Ordner server/ im Repo) läuft auf einem Windows-PC im Heimnetz: Das Handy fotografiert die
-// Ordnerseiten, der PC erkennt die Karten, am PC wird geprüft und übernommen. Ins Sheet schreibt der PC per POST über
-// eine eigene Bereitstellung dieser Web-App (Ausführen als: Ich, Zugriff: Jeder). Jede Anfrage trägt ein Geheimnis;
-// Adresse und Geheimnis zusammen sind der Verbindungscode (Pokémon > Kartenscanner verbinden). Das Geheimnis steht in den
-// Skript-Eigenschaften, nicht im Blatt Einstellungen: Das kann jeder lesen, mit dem das Sheet geteilt ist. Je Exemplar
-// steht im Sheet nur der Ordner (Zusatzspalte „Ordner“, ordnerOf_), die Seiten kennt nur der PC.
+// Ordnerseiten, der PC erkennt die Karten, am PC wird geprüft und übernommen. Je Exemplar steht im Sheet nur der Ordner
+// (Zusatzspalte „Ordner“, ordnerOf_), die Seiten kennt nur der PC.
+//
+// Eingang (#81, seit 1.3.3): Der Kartenscanner meldet sich mit Google an (Recht drive.file, nur für die Tabelle, die man
+// in Googles Datei-Auswahl wählt) und schreibt jede Anfrage über die Sheets-API als Zeilen ins versteckte Blatt
+// Kartenscanner-Eingang: ID, Art 'anfrage', Teil, Teile, Zeit (ms), Text ('~' + Stück des JSON, das '~' hält die Zelle
+// immer Text). beiStrukturAenderung (onChange) und alle 5 Minuten kartenscannerEingang beantworten sie mit scannerApi_;
+// die Antwort ({ok: true, …} oder {ok: false, fehler}) kommt als Zeilen mit Art 'antwort' unten dazu. Wegräumen tut nur
+// das Sheet: beantwortete Anfragen gleich, Antworten nach 15 Minuten, unvollständige Anfragen nach einer Stunde.
 
-const SCANNER_PROP = 'KARTENSCANNER';
 const SCANNER_STALE = 'Die Sammlung hat sich inzwischen geändert. Bitte am PC noch einmal übernehmen.';
+const INBOX_HEADERS = ['ID', 'Art', 'Teil', 'Teile', 'Zeit', 'Text'];
+const INBOX_CHUNK = 40000; // eine Zelle fasst 50.000 Zeichen
+const INBOX_KEEP_MS = 15 * 60 * 1000;
+const INBOX_STALE_MS = 60 * 60 * 1000;
+const INBOX_RUN_MS = 4 * 60 * 1000; // unter den 6 Minuten, die ein Skriptlauf darf
 
-/** Gespeicherte Verbindung {k (Geheimnis), url, ss} oder null. In einer kopierten Tabelle gilt sie nicht. */
-function scannerConn_() {
+/** Zeitauslöser alle 5 Minuten: holt Anfragen nach, für die onChange nicht ausgelöst hat. */
+function kartenscannerEingang() {
   try {
-    const o = JSON.parse(PropertiesService.getScriptProperties().getProperty(SCANNER_PROP) || 'null');
-    return o && o.k && o.ss === ss_().getId() ? o : null;
-  } catch (e) { return null; }
+    scannerInbox_();
+  } catch (e) { console.log('Kartenscanner-Eingang: ' + (e && e.message ? e.message : e)); }
 }
 
-/** Ruft der Besitzer die Web-App auf? Nur für ihn kennt Google die Adresse (Ausführen als: Ich). */
-function isOwnerVisit_() {
+/** Alle wartenden Anfragen beantworten, bis keine mehr kommt (höchstens INBOX_RUN_MS). */
+function scannerInbox_() {
+  const sh = ss_().getSheetByName(SHEETS.inbox);
+  if (!sh || sh.getLastRow() < 2) return;
+  const lock = LockService.getDocumentLock(); // nicht die Skriptsperre: die nimmt scannerSeite_ selbst
+  if (!lock.tryLock(20000)) return; // ein anderer Lauf arbeitet gerade und liest danach noch einmal
   try {
-    const me = Session.getActiveUser().getEmail();
-    return !!me && me === Session.getEffectiveUser().getEmail();
-  } catch (e) { return false; }
-}
-
-/** POST des Kartenscanners: JSON {code, aktion, …} -> JSON {ok: true, …} oder {ok: false, fehler}. */
-function doPost(e) {
-  let out;
-  try {
-    let req = null;
-    try { req = JSON.parse(e.postData.contents); } catch (x) { /* unten abgelehnt */ }
-    if (!req || typeof req !== 'object') throw new Error('Unlesbare Anfrage.');
-    out = scannerApi_(req);
-    out.ok = true;
-  } catch (x) {
-    out = { ok: false, fehler: String(x && x.message ? x.message : x) };
+    const t0 = Date.now();
+    while (scannerInboxRound_(sh) && Date.now() - t0 < INBOX_RUN_MS) { /* weiter, solange etwas kam */ }
+  } finally {
+    lock.releaseLock();
   }
-  return ContentService.createTextOutput(JSON.stringify(out)).setMimeType(ContentService.MimeType.JSON);
+}
+
+/** Eine Runde: jede vollständige Anfrage beantworten, Altes wegräumen. -> true, wenn eine beantwortet wurde */
+function scannerInboxRound_(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return false;
+  const vals = sh.getRange(2, 1, last - 1, INBOX_HEADERS.length).getValues();
+  const now = Date.now();
+  const reqs = {}, order = [], drop = [];
+  vals.forEach(function (r, i) {
+    const id = String(r[0] == null ? '' : r[0]);
+    if (id && String(r[1]) === 'anfrage') {
+      if (!reqs[id]) { reqs[id] = []; order.push(id); }
+      reqs[id].push({ i: i, teil: Number(r[2]) || 0, teile: Number(r[3]) || 1, zeit: Number(r[4]) || 0, text: String(r[5]) });
+    } else if (!id || now - (Number(r[4]) || 0) > INBOX_KEEP_MS) {
+      drop.push(i);
+    }
+  });
+  let done = false;
+  order.forEach(function (id) {
+    const parts = reqs[id].sort(function (a, b) { return a.teil - b.teil; });
+    if (parts.length < parts[0].teile) { // der Rest kommt noch, oder nie mehr
+      if (now - parts[0].zeit > INBOX_STALE_MS) parts.forEach(function (p) { drop.push(p.i); });
+      return;
+    }
+    let res;
+    try {
+      let req = null;
+      try { req = JSON.parse(parts.map(function (p) { return p.text.replace(/^~/, ''); }).join('')); } catch (x) { /* unten */ }
+      if (!req || typeof req !== 'object') throw new Error('Unlesbare Anfrage.');
+      res = scannerApi_(req);
+      res.ok = true;
+    } catch (x) {
+      res = { ok: false, fehler: String(x && x.message ? x.message : x) };
+    }
+    const text = JSON.stringify(res);
+    const k = Math.max(1, Math.ceil(text.length / INBOX_CHUNK));
+    for (let j = 0; j < k; j++) {
+      sh.appendRow([id, 'antwort', j + 1, k, Date.now(), '~' + text.slice(j * INBOX_CHUNK, (j + 1) * INBOX_CHUNK)]);
+    }
+    SpreadsheetApp.flush(); // gleich sichtbar, nicht erst am Ende des Laufs
+    parts.forEach(function (p) { drop.push(p.i); });
+    done = true;
+  });
+  scannerInboxDrop_(sh, drop);
+  return done;
+}
+
+/** Zeilen (0 = erste unter der Kopfzeile) löschen, von unten nach oben; Neues weiter unten bleibt, wo es ist. */
+function scannerInboxDrop_(sh, drop) {
+  if (!drop.length) return;
+  drop.sort(function (a, b) { return b - a; });
+  if (sh.getMaxRows() - drop.length < 3) sh.insertRowsAfter(sh.getMaxRows(), 50); // alle Zeilen außer der fixierten löschen geht nicht
+  let k = 0;
+  while (k < drop.length) {
+    let n = 1;
+    while (k + n < drop.length && drop[k + n] === drop[k] - n) n++;
+    sh.deleteRows(drop[k + n - 1] + 2, n);
+    k += n;
+  }
+  SpreadsheetApp.flush();
 }
 
 /**
@@ -4068,13 +4130,9 @@ function doPost(e) {
  * (scannerSeite_); suche -> {quelltext (searchJs_)}; uebersetzen {name} -> {name (translateCardName)}
  */
 function scannerApi_(req) {
-  const conn = scannerConn_();
-  if (!conn || req.code !== conn.k) {
-    throw new Error('Der Verbindungscode passt nicht (mehr). Bitte im Sheet unter Pokémon > Kartenscanner verbinden neu kopieren.');
-  }
   const gone = missingFilesText_();
   if (gone) throw new Error(gone);
-  if (takenOverBy_()) throw new Error(takenOverText_() + ' Dort unter Pokémon > Kartenscanner verbinden einen neuen Verbindungscode holen.');
+  if (takenOverBy_()) throw new Error(takenOverText_() + ' Bitte im Kartenscanner unter „Andere Tabelle wählen“ die neue Tabelle auswählen.');
   upgradeIfNeeded_(true);
   ensureSchema_();
   switch (req.aktion) {
@@ -4283,84 +4341,6 @@ function scannerMove_(st, i, ordner, oc, now) {
     return;
   }
 }
-
-/** Menü: den Kartenscanner am PC mit diesem Sheet verbinden (Dialog mit Anleitung, Test und Verbindungscode). */
-function kartenscannerVerbinden() {
-  const gone = missingFilesText_();
-  if (gone) { alert_(gone); return; }
-  if (takenOverBy_()) { alert_(takenOverText_()); return; }
-  if (isFreshCopy_() || needsSetup_()) { alert_('Bitte zuerst Pokémon > Karten erfassen öffnen, das richtet die Tabelle ein.'); return; }
-  SpreadsheetApp.getUi().showModalDialog(HtmlService.createHtmlOutput(SCANNER_DIALOG).setWidth(620).setHeight(620), 'Kartenscanner verbinden');
-}
-
-/**
- * Dialog: Adresse der Bereitstellung speichern (url null: nur den Stand zeigen), bei Bedarf ein neues Geheimnis (neu),
- * dann die Verbindung testen. -> {url, code (Verbindungscode), ok, text}
- */
-function scannerVerbinden(url, neu) {
-  SpreadsheetApp.getUi(); // nur aus dem Sheet heraus: Über eine Web-App wirft das
-  const props = PropertiesService.getScriptProperties();
-  let conn = scannerConn_();
-  if (url == null) {
-    return conn && conn.url ? { url: conn.url, code: conn.url + '#k=' + conn.k, ok: false, text: '' } : { url: '', code: '' };
-  }
-  url = String(url).trim();
-  if (!/^https:\/\/script\.google\.com\/(a\/[^\/\s]+\/)?macros\/s\/[\w-]+\/exec$/.test(url)) {
-    return { url: url, code: conn && conn.url ? conn.url + '#k=' + conn.k : '', ok: false,
-      text: 'Das ist keine Web-App-URL. Sie beginnt mit https://script.google.com/ und endet auf /exec.' };
-  }
-  const fresh = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
-  conn = { k: conn && !neu ? conn.k : fresh, url: url, ss: ss_().getId() };
-  props.setProperty(SCANNER_PROP, JSON.stringify(conn));
-  const t = scannerTest_(conn);
-  return { url: url, code: url + '#k=' + conn.k, ok: t.ok, text: t.text };
-}
-
-/** Fragt die Bereitstellung wie der PC: hallo. -> {ok, text} */
-function scannerTest_(conn) {
-  let r;
-  try {
-    r = UrlFetchApp.fetch(conn.url, { method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      payload: JSON.stringify({ code: conn.k, aktion: 'hallo' }) });
-  } catch (e) {
-    return { ok: false, text: 'Test: Die Adresse ist nicht erreichbar (' + (e && e.message ? e.message : e) + ').' };
-  }
-  let res = null;
-  try { res = JSON.parse(r.getContentText()); } catch (e) { /* eine Google-Seite statt JSON */ }
-  if (res && res.ok) return { ok: true, text: 'Test bestanden. Jetzt den Verbindungscode im Kartenscanner am PC einfügen.' };
-  if (res && res.fehler) return { ok: false, text: 'Test: ' + res.fehler };
-  return { ok: false, text: 'Test: Die Bereitstellung antwortet nicht wie erwartet (HTTP ' + r.getResponseCode() + '). ' +
-    'Steht sie auf Ausführen als „Ich“ und Zugriff „Jeder“? Gehört die URL zu diesem Sheet und zu einer Bereitstellung ab Version 1.3.0?' };
-}
-
-const SCANNER_DIALOG = '<!DOCTYPE html><html><head><base target="_top"><style>' +
-  'body{font-family:Roboto,Arial,sans-serif;font-size:14px;line-height:1.45;margin:0 4px;color:#202124}ol{padding-left:20px;margin:6px 0}' +
-  'input,textarea{width:100%;box-sizing:border-box;font:inherit;padding:6px;margin-top:4px}textarea{height:70px;font:12px monospace}' +
-  'button{font:inherit;padding:6px 14px;margin:8px 8px 0 0;cursor:pointer}.ok{color:#137333}.err{color:#c5221f}.hint{color:#5f6368;font-size:12px}' +
-  '#msg{margin-top:8px;min-height:20px}</style></head><body>' +
-  '<p>Der Kartenscanner am PC schreibt über eine eigene Bereitstellung in dieses Sheet. Einmal einrichten:</p><ol>' +
-  '<li>Erweiterungen &gt; Apps Script öffnen.</li>' +
-  '<li>Oben rechts Bereitstellen &gt; Neue Bereitstellung, Typ Web-App.</li>' +
-  '<li>Beschreibung „Kartenscanner“, Ausführen als: <b>Ich</b>, Zugriff: <b>Jeder</b>. Bereitstellen und den Zugriff erlauben.</li>' +
-  '<li>Die Web-App-URL (endet auf /exec) kopieren und hier einfügen:</li></ol>' +
-  '<input id="url" placeholder="https://script.google.com/macros/s/…/exec"><button id="save" onclick="save(false)">Speichern und testen</button>' +
-  '<div id="msg"></div><div id="out" hidden><p><b>Verbindungscode</b>, im Kartenscanner am PC oben einfügen. Halte ihn geheim: ' +
-  'Wer ihn hat, kann deine Sammlung ändern.</p><textarea id="code" readonly onclick="this.select()"></textarea>' +
-  '<button onclick="copy()">Kopieren</button><button onclick="ask(true)">Neuen Code erzeugen</button>' +
-  '<span id="sure" hidden>Der alte Code gilt dann nicht mehr. <button onclick="save(true)">Ja, neuer Code</button>' +
-  '<button onclick="ask(false)">Abbrechen</button></span></div>' +
-  '<p class="hint">Die Bereitstellung fürs Handy (Pokémon &gt; Web-App-Link anzeigen) bleibt, wie sie ist. Nur die für den ' +
-  'Kartenscanner steht auf „Jeder“: Ohne den Code liest und ändert darüber niemand etwas. Nach „Neue Version holen“ in der ' +
-  'neuen Tabelle wieder so verbinden.</p>' +
-  '<script>function $(i){return document.getElementById(i)}' +
-  'function ask(b){$("sure").hidden=!b}' +
-  'function show(r){$("url").value=r.url||"";$("out").hidden=!r.code;$("code").value=r.code||"";ask(false);' +
-  '$("msg").className=r.ok?"ok":"err";$("msg").textContent=r.text||"";$("save").disabled=false}' +
-  'function save(neu){$("save").disabled=true;$("msg").className="";$("msg").textContent="Speichern und testen …";' +
-  'google.script.run.withSuccessHandler(show).withFailureHandler(function(e){show({url:$("url").value,code:$("code").value,text:e.message})})' +
-  '.scannerVerbinden($("url").value,neu)}' +
-  'function copy(){$("code").select();try{document.execCommand("copy");$("msg").className="ok";$("msg").textContent="Kopiert."}catch(e){}}' +
-  'google.script.run.withSuccessHandler(show).scannerVerbinden(null,false)</script></body></html>';
 
 // ---------------------------------------------------------------------------
 // 6. Sammlung: Gruppen, -1/+1, Rückgängig, Bearbeiten, eigener Preis, Verknüpfen

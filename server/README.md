@@ -18,7 +18,7 @@ Holo und Reverse Holo erkennt er nicht, die Variante stellst du am PC ein. Gerec
 2. Die exe per Doppelklick starten. Windows warnt vor einem unbekannten Herausgeber, weil die exe nicht signiert ist: **Weitere Informationen > Trotzdem ausführen**.
 3. Fragt die Windows-Firewall, ob der Kartenscanner ins Netzwerk darf: **Private Netzwerke** anhaken und **Zugriff zulassen**. Sonst erreicht ihn das Handy nicht.
 4. Beim ersten Start lädt er die Kartendaten von GitHub, etwa 410 MB. Danach lädt er nur noch, was sich geändert hat. Im Browser öffnet sich die Seite des Kartenscanners (`http://127.0.0.1:8770`). Das schwarze Fenster bleibt offen, solange du scannst. Schließen beendet den Kartenscanner.
-5. **Mit dem Sheet verbinden:** In deiner Tabelle **Pokémon > Kartenscanner verbinden** öffnen und den Schritten dort folgen. Du legst in Apps Script eine eigene Bereitstellung an (Web-App, Ausführen als **Ich**, Zugriff **Jeder**), fügst ihre URL ein und klickst **Speichern und testen**. Den Verbindungscode, den der Dialog dann zeigt, kopierst du auf der Seite des Kartenscanners ins Feld oben und klickst **Verbinden**.
+5. **Mit dem Sheet verbinden:** Auf der Seite des Kartenscanners **Mit Google anmelden** klicken. Im Browser meldest du dich mit dem Google-Konto an, dem deine Sammlung gehört (oder mit dem sie geteilt ist), und wählst in Googles Datei-Auswahl deine Tabelle. Der Kartenscanner bekommt nur Zugriff auf diese eine Tabelle, auf nichts sonst in deinem Drive. Die Tabelle braucht Version 1.3.3 oder neuer, und **Pokémon > Karten erfassen** muss dort einmal gelaufen sein (das legt das Blatt **Kartenscanner-Eingang** und die Auslöser an).
 6. **Handy verbinden:** Auf der Seite des Kartenscanners **Handy verbinden** öffnen. Das Handy muss im selben WLAN sein wie der PC. Den QR-Code mit der Handy-Kamera scannen. Beim ersten Mal warnt das Handy, die Verbindung sei nicht sicher, weil der PC ein eigenes Zertifikat hat: in Chrome **Erweitert > Weiter zu …**, auf dem iPhone **Details einblenden > diese Website besuchen**. Dann die Kamera erlauben. Startet die Kamera nicht, auf der Handy-Seite einmal das Zertifikat installieren (Anleitung unter **Warnung abschalten**) oder mit **Kamera-App** fotografieren.
 
 ## Scannen
@@ -51,18 +51,19 @@ Beim Aktualisieren gleicht der PC erst beim **Abschluss** den ganzen Ordner ab. 
 ## Sicherheit
 
 - Die Seite am PC antwortet nur auf dem PC selbst. Die Handy-Seite braucht den Schlüssel aus dem QR-Code und läuft verschlüsselt (HTTPS) mit einem eigenen Zertifikat, das nur für die Adressen deines PCs gilt.
-- Der Verbindungscode ist wie ein Passwort für deine Sammlung: Wer ihn hat, kann sie ändern. Nicht weitergeben. Einen neuen bekommst du im Dialog mit **Neuen Code erzeugen**, der alte gilt dann nicht mehr.
-- Die Bereitstellung für den Kartenscanner steht auf Zugriff „Jeder“. Ohne den Code liest und ändert darüber niemand etwas, und sie zeigt keine Seite. Deine Bereitstellung fürs Handy bleibt, wie sie ist.
+- Der Kartenscanner hat bei Google nur das Recht `drive.file`: Er sieht und ändert nur die Tabelle, die du in der Datei-Auswahl gewählt hast. Die Anmeldung liegt mit Windows verschlüsselt in `%LOCALAPPDATA%\Kartenscanner\scanner\einstellungen.json` und gilt nur für dein Windows-Konto. **Abmelden** (Klick auf „Sheet: …“ oben) gibt den Zugang bei Google zurück. Entziehen kannst du ihn auch unter [myaccount.google.com/connections](https://myaccount.google.com/connections).
+- Der Kartenscanner schreibt nichts direkt in deine Daten. Er legt Anfragen ins versteckte Blatt **Kartenscanner-Eingang**, und das Skript deiner Tabelle bucht sie selbst ein, mit denselben Prüfungen wie die Seitenleiste.
 
 ## Nach „Neue Version holen“
 
-Die neue Tabelle hat ein eigenes Skript. Dort wieder **Pokémon > Kartenscanner verbinden** (neue Bereitstellung) und den neuen Verbindungscode am PC einfügen. Die alte Tabelle lehnt den Kartenscanner ab und sagt das auch. Deine Ordner und Seiten auf dem PC bleiben.
+Am PC oben auf „Sheet: …“ klicken, **Andere Tabelle wählen** und in der Datei-Auswahl die neue Tabelle wählen. Die alte Tabelle lehnt den Kartenscanner ab und sagt das auch. Deine Ordner und Seiten auf dem PC bleiben.
 
 ## Wenn etwas nicht geht
 
 - **Die Handy-Seite lädt nicht:** Handy und PC im selben WLAN? Gast-WLANs trennen die Geräte oft. In Windows das WLAN als privates Netzwerk einstellen und in der Windows-Firewall dem Kartenscanner den Zugriff in privaten Netzwerken erlauben (**Windows-Sicherheit > Firewall- und Netzwerkschutz > Zugriff von Apps durch die Firewall zulassen**).
-- **„Ist die Bereitstellung auf Zugriff „Jeder“ gestellt?“:** In Apps Script unter **Bereitstellen > Bereitstellungen verwalten** die Bereitstellung des Kartenscanners prüfen (Ausführen als **Ich**, Zugriff **Jeder**).
-- **„Der Verbindungscode passt nicht (mehr)“:** Im Sheet **Pokémon > Kartenscanner verbinden** öffnen, den Code kopieren und am PC neu einfügen.
+- **„Wartet aufs Sheet …“:** Das Sheet antwortet sonst in Sekunden. Dauert es immer bis zu 5 Minuten, in der Tabelle einmal **Pokémon > Karten erfassen** öffnen, das richtet die Auslöser ein. Ist der Kartenscanner beendet, bevor die Antwort kam, bucht das Sheet die Seite trotzdem ein; sie wird beim nächsten Senden nicht doppelt gezählt (Kennung der Seite, 6 Stunden).
+- **„Diese Tabelle hat kein Blatt Kartenscanner-Eingang“:** Die Tabelle ist älter als 1.3.3, oder **Karten erfassen** lief dort noch nie.
+- **„Die Google-Anmeldung gilt nicht mehr“:** oben auf „Sheet: …“ klicken und neu anmelden.
 - **„Port … ist belegt“:** Der Kartenscanner läuft schon (schwarzes Fenster suchen).
 - Ordner, Seiten und Fotos liegen unter `%LOCALAPPDATA%\Kartenscanner\scanner`, die Kartendaten daneben.
 

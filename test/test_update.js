@@ -13,8 +13,7 @@ const SRC = H.SRC_DIR;
 const REPO = 'studiobaeric/collection-sheet';
 const RAW = 'https://raw.githubusercontent.com/';
 const CHANNEL_URL = RAW + REPO + '/main/releases/channel.json';
-const SCOPES = ['spreadsheets', 'script.container.ui', 'script.external_request', 'script.scriptapp', 'drive',
-  'userinfo.email'] // userinfo.email: wer die Web-App aufruft (Kartenscanner #70)
+const SCOPES = ['spreadsheets', 'script.container.ui', 'script.external_request', 'script.scriptapp', 'drive']
   .map(s => 'https://www.googleapis.com/auth/' + s);
 const OLD_ID = '1OldSheetIdOldSheetIdOldSheetId0123456789';
 const TEMPLATE_ID = '1TemplateIdTemplateIdTemplateId0123456789';
@@ -171,7 +170,7 @@ t.section('Einstellungen, Kopien, Stilllegen, wieder benutzen');
   t.ok('frische Kopie: Web-App bittet um die Seitenleiste, schreibt nichts', /Diese Tabelle ist neu/.test(c.doGet().getContent()) && env.writes === before);
   env.triggers = [];
   c.kartenErfassen();
-  t.ok('frische Kopie: Seitenleiste richtet ein (Auslöser, Tabellen-ID)', env.triggers.length === 2 && env.setting('Tabellen-ID') === 'SSID' && env.setting('WEBAPP_URL') === '' &&
+  t.ok('frische Kopie: Seitenleiste richtet ein (Auslöser, Tabellen-ID)', env.triggers.length === 3 && env.setting('Tabellen-ID') === 'SSID' && env.setting('WEBAPP_URL') === '' &&
     env.props.SPREADSHEET_ID === 'SSID', env.triggers.map(x => x.fn));
   t.ok('danach nicht mehr frisch', c.isFreshCopy_() === false);
 
@@ -199,7 +198,7 @@ t.section('Einstellungen, Kopien, Stilllegen, wieder benutzen');
   env.alertAnswer = 'YES';
   env.ui.alerts.length = 0;
   c.wiederBenutzen();
-  t.ok('Ja: wieder aktiv, Auslöser, Hinweisblatt weg, Name ohne (alt)', c.takenOverBy_() === '' && env.triggers.length === 2 && !env.sheet('Übernommen') &&
+  t.ok('Ja: wieder aktiv, Auslöser, Hinweisblatt weg, Name ohne (alt)', c.takenOverBy_() === '' && env.triggers.length === 3 && !env.sheet('Übernommen') &&
     env.ss.getName() === 'Pokémon-Sammlung' && /wieder aktiv/.test(env.ui.alerts.join(' ')), env.ui.alerts);
   t.ok('Ja: Rückfrage nannte die neue Tabelle', /NEU\/edit/.test(env.ui.alerts[0] || ''), env.ui.alerts);
   env.ui.menus.length = 0;
@@ -316,7 +315,7 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
   t.ok('Kopie: eigene Tabellen-ID, weiß, woher sie übernimmt, kein Einrichtungsstempel', settingOf(copy, 'Tabellen-ID') === copy.getId() &&
     settingOf(copy, 'TAKE_FROM') === old.ss.getUrl() && settingOf(copy, 'SETUP_AT') === '' && settingOf(copy, 'CODE_VERSION') === '1.1.0');
   t.ok('alte Tabelle: unverändert bis auf den Merker', old.data().length === 2 && old.setting('NEW_COPY_URL') === r.url && old.setting('NEW_COPY_VERSION') === '1.1.0' &&
-    !old.setting('TAKEN_OVER_BY') && old.triggers.length === 2);
+    !old.setting('TAKEN_OVER_BY') && old.triggers.length === 3);
   const info = old.uiCall('getUpdateInfo', false);
   t.ok('alte Tabelle: Info nennt die angelegte Kopie', info.newCopy && info.newCopy.url === r.url && info.available === '1.1.0', info);
   const r2 = old.uiCall('updateCopy');
@@ -331,7 +330,7 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
   t.ok('neu: nicht frisch, aber nie eingerichtet', neu.ctx.isFreshCopy_() === false && neu.ctx.needsSetup_() === true);
   t.ok('neu: Web-App bittet erst um die Seitenleiste', /Diese Tabelle ist neu/.test(neu.ctx.doGet().getContent()));
   neu.ctx.kartenErfassen();
-  t.ok('neu: Seitenleiste richtet ein und startet mit der Übernahme', neu.triggers.length === 2 && !!neu.setting('SETUP_AT') &&
+  t.ok('neu: Seitenleiste richtet ein und startet mit der Übernahme', neu.triggers.length === 3 && !!neu.setting('SETUP_AT') &&
     neu.templates[neu.templates.length - 1].start === 'takeover', neu.triggers.map(x => x.fn));
   const ni = neu.uiCall('getUpdateInfo', false);
   t.ok('neu: pendingTake = alte Tabelle, nichts Neueres', ni.pendingTake === old.ss.getUrl() && ni.installed === '1.1.0' && ni.available === '', ni);
@@ -562,17 +561,17 @@ t.section('Seitenleiste legt Fehlendes wieder an (statt Menüpunkt Einrichtung)'
   t.eq('Auslöser eines anderen Kontos lief gestern (Stempel): nichts anlegen', env.triggers.length, 0);
   c.settingSet_('NIGHTLY_AT', dmy(daysAgo(5)));
   c.kartenErfassen();
-  t.eq('seit drei Tagen kein Preislauf: Auslöser wieder da', env.triggers.map(x => x.fn).sort(), ['beiStrukturAenderung', 'naechtlicherPreislauf']);
+  t.eq('seit drei Tagen kein Preislauf: Auslöser wieder da', env.triggers.map(x => x.fn).sort(), ['beiStrukturAenderung', 'kartenscannerEingang', 'naechtlicherPreislauf']);
   t.ok('Hinweis zu den Auslösern', /Auslöser .* wieder eingerichtet/.test(env.ss.toasts.slice(-1)[0]), env.ss.toasts.slice(-1));
   c.kartenErfassen();
-  t.eq('vorhandene Auslöser: nicht doppelt', env.triggers.length, 2);
+  t.eq('vorhandene Auslöser: nicht doppelt', env.triggers.length, 3);
   env.triggers = env.triggers.filter(x => x.fn === 'naechtlicherPreislauf');
   c.kartenErfassen();
-  t.eq('eigener Preislauf ohne Auslöser bei Änderung: beide wieder da', env.triggers.map(x => x.fn).sort(), ['beiStrukturAenderung', 'naechtlicherPreislauf']);
+  t.eq('eigener Preislauf ohne Auslöser bei Änderung: beide wieder da', env.triggers.map(x => x.fn).sort(), ['beiStrukturAenderung', 'kartenscannerEingang', 'naechtlicherPreislauf']);
   env.triggers = [];
   c.settingSet_('SETUP_AT', 'vor 1.0');
   c.kartenErfassen();
-  t.eq('vor 1.0 eingerichtet: zählt als alt', env.triggers.length, 2);
+  t.eq('vor 1.0 eingerichtet: zählt als alt', env.triggers.length, 3);
   c.naechtlicherPreislauf();
   t.ok('nächtlicher Preislauf setzt seinen Stempel', c.dayStampTime_(env.setting('NIGHTLY_AT')) > daysAgo(1).getTime(), env.setting('NIGHTLY_AT'));
   t.ok('Stempel gilt nur in dieser Tabelle', env.run('SETTINGS_LOCAL').indexOf('NIGHTLY_AT') >= 0);
@@ -615,7 +614,7 @@ t.section('Vorlage: keine Auslöser, keine SPREADSHEET_ID (#67)');
   const copy = openWith({ id: copyId, name: 'Pokémon-Sammlung', list: env.ss.list }, BASE_DIR, W);
   copy.ctx.kartenErfassen();
   t.ok('Kopie der Vorlage: beide Auslöser und ihre eigene SPREADSHEET_ID', J(state(copy)) ===
-    J({ triggers: ['beiStrukturAenderung', 'naechtlicherPreislauf'], id: copyId }), state(copy));
+    J({ triggers: ['beiStrukturAenderung', 'kartenscannerEingang', 'naechtlicherPreislauf'], id: copyId }), state(copy));
 }
 
 // ---------------------------------------------------------------------------
@@ -743,7 +742,7 @@ t.section('Kopie wird vor der Seitenleiste eigen, Web-App auf alter Version, Dat
   t.ok('Web-App bittet um die Seitenleiste', /Diese Tabelle ist neu/.test(c.doGet().getContent()));
   env.triggers = [];
   c.kartenErfassen();
-  t.ok('Seitenleiste richtet ein (Auslöser, SETUP_AT)', env.triggers.length === 2 && !!env.setting('SETUP_AT') && c.needsSetup_() === false, env.triggers.map(x => x.fn));
+  t.ok('Seitenleiste richtet ein (Auslöser, SETUP_AT)', env.triggers.length === 3 && !!env.setting('SETUP_AT') && c.needsSetup_() === false, env.triggers.map(x => x.fn));
 
   // Web-App läuft auf einer älteren Bereitstellung als der Code, der die Tabelle zuletzt eingerichtet hat
   c.settingSet_('CODE_VERSION', '9.0.0');

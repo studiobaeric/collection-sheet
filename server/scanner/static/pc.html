@@ -168,7 +168,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 <header>
   <h1>Kartenscanner</h1>
   <span class="pill" id="hData"></span>
-  <span class="pill" id="hSheet"></span>
+  <span class="pill" id="hSheet" role="button" tabindex="0" style="cursor:pointer" onclick="S.showConnect=!S.showConnect;renderConnect()"></span>
   <span class="sp"></span>
   <button onclick="togglePhone()">Handy verbinden</button>
 </header>
@@ -323,7 +323,8 @@ function renderHeader() {
   $('hData').className = 'pill' + (z.bereit ? '' : ' bad');
   $('hSheet').textContent = z.verbunden ? (z.tabelleFehler ? 'Sheet: Fehler' : 'Sheet: ' + (z.tabelle || 'verbunden')) : 'Sheet: nicht verbunden';
   $('hSheet').className = 'pill' + (!z.verbunden || z.tabelleFehler ? ' bad' : '');
-  $('hSheet').title = z.tabelleFehler || '';
+  $('hSheet').title = z.tabelleFehler || 'Verbindung zum Sheet: anmelden, andere Tabelle wählen, abmelden';
+  if (z.wartet) $('hSheet').textContent += ' · wartet …';
   renderConnect();
   if (S.showPhone || !z.laeufe.length) renderPhone(); else $('phone').style.display = 'none';
 }
@@ -331,22 +332,38 @@ function renderHeader() {
 function renderConnect() {
   const z = S.z;
   const box = $('connect');
-  const key = JSON.stringify([z.verbunden, z.tabelleFehler, !!S.showConnect]);
-  if (box.dataset.key === key) return; // nur bei Änderung neu zeichnen, sonst wäre Eingetipptes weg
+  const key = JSON.stringify([z.verbunden, z.tabelle, z.tabelleFehler, z.wartet, !!S.showConnect]);
+  if (box.dataset.key === key) return; // nur bei Änderung neu zeichnen
   box.dataset.key = key;
-  if (z.verbunden && !z.tabelleFehler && !S.showConnect) { box.style.display = 'none'; return; }
+  if (z.verbunden && !z.tabelleFehler && !z.wartet && !S.showConnect) { box.style.display = 'none'; return; }
   box.style.display = '';
-  box.innerHTML = '<h2>' + (z.verbunden ? 'Verbindung zum Sheet' : 'Mit deinem Sheet verbinden') + '</h2>' +
-    (z.tabelleFehler ? '<div class="errbox">' + esc(z.tabelleFehler) + '</div>' : '') +
-    '<p>Im Sheet <b>Pokémon &gt; Kartenscanner verbinden</b> öffnen, den Verbindungscode kopieren und hier einfügen. Ohne Verbindung kannst du scannen und prüfen, aber nichts übernehmen.</p>' +
-    '<div class="row"><input type="text" id="code" style="flex:1;min-width:280px" placeholder="https://script.google.com/macros/s/…/exec#k=…" autocomplete="off">' +
-    '<button class="main" onclick="connect()">Verbinden</button>' + (z.verbunden ? '<button onclick="reloadSheet()">Neu laden</button><button onclick="S.showConnect=false;renderConnect()">Schließen</button>' : '') + '</div>';
+  const wait = z.wartet ? '<div class="warnbox">Wartet aufs Sheet … Das Sheet antwortet normalerweise in Sekunden, spätestens nach 5 Minuten. ' +
+    'Dauert es immer so lange, bitte in der Tabelle einmal <b>Pokémon &gt; Karten erfassen</b> öffnen: Das richtet die Auslöser ein.</div>' : '';
+  if (!z.verbunden) {
+    box.innerHTML = '<h2>Mit deinem Sheet verbinden</h2>' + (z.tabelleFehler ? '<div class="errbox">' + esc(z.tabelleFehler) + '</div>' : '') +
+      '<p>Melde dich mit dem Google-Konto an, dem deine Sammlung gehört (oder mit dem sie geteilt ist), und wähle die Tabelle aus. ' +
+      'Der Kartenscanner bekommt nur Zugriff auf diese eine Tabelle. Ohne Verbindung kannst du scannen und prüfen, aber nichts übernehmen.</p>' +
+      '<div class="row"><button class="main" onclick="googleLogin()">Mit Google anmelden</button></div>';
+    return;
+  }
+  box.innerHTML = '<h2>Verbindung zum Sheet</h2>' + wait + (z.tabelleFehler ? '<div class="errbox">' + esc(z.tabelleFehler) + '</div>' : '') +
+    '<p>Verbunden mit <b>' + esc(z.tabelle || 'deiner Tabelle') + '</b>. Nach „Neue Version holen“ im Sheet hier die neue Tabelle wählen.</p>' +
+    '<div class="row"><button onclick="googleLogin()">Andere Tabelle wählen</button><button onclick="reloadSheet()">Neu laden</button>' +
+    '<button onclick="googleLogout()">Abmelden</button>' + (S.showConnect ? '<button onclick="S.showConnect=false;renderConnect()">Schließen</button>' : '') + '</div>';
 }
 
-async function connect() {
-  const code = $('code').value.trim();
-  const res = await act(() => api('verbinden', { code: code }));
-  if (res) { S.showConnect = false; toast('Verbunden mit „' + (res.tabelle || 'Sheet') + '“.'); poll(); }
+async function googleLogin() {
+  const w = window.open('', '_blank'); // gleich beim Klick, sonst hält der Browser es für ein Werbefenster
+  const res = await act(() => api('google'));
+  if (!res) { if (w) w.close(); return; }
+  if (w) { w.opener = null; w.location = res.url; } else location.href = res.url;
+  toast('Im Browser bei Google anmelden und die Sammlung wählen. Danach geht es hier weiter.');
+  S.showConnect = false;
+}
+
+async function googleLogout() {
+  const res = await act(() => api('abmelden'));
+  if (res) { S.showConnect = false; toast('Abgemeldet.'); poll(); }
 }
 
 async function reloadSheet() {

@@ -7,6 +7,14 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Oben einen Abschnitt `## [1.2.0]` anlegen, ohne Datum. Das Datum trägt `tools/release.js` beim Release ein.
 - Je Neuerung ein kurzer Stichpunkt (höchstens 70 Zeichen, kein ganzer Satz), aus Sicht der Nutzer, als einfacher Text ohne Markdown (die Tabellen zeigen ihn so, wie er hier steht) und ohne Punkt am Ende. Details gehören in die Anleitung, nicht hierher.
 
+## [1.3.3] – 2026-12-09
+
+- Kartenscanner meldet sich mit Google an, ohne Bereitstellung
+- Sammlung im Kartenscanner per Google-Dateiauswahl wählen
+- Kartenscanner hat nur Zugriff auf die gewählte Tabelle
+- Sheet bucht Kartenscanner-Seiten selbst ein
+- Menüpunkt Kartenscanner verbinden und Verbindungscode entfernt
+
 ## [1.3.2] – 2026-12-09
 
 - Suche am PC zeigt auch bei vielen Treffern die ähnlichsten Karten

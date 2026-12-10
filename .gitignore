@@ -2,3 +2,4 @@ node_modules/
 .import_check.js
 *.tmp
 .clasprc.json
+server/scanner/google_client.json

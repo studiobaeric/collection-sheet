@@ -100,8 +100,21 @@ jobs:
           python-version: '3.12'
       - name: Abhängigkeiten
         run: pip install -r requirements.txt pyinstaller==6.22.3
+      - name: Google-Zugang einbauen (#81)
+        env:
+          GOOGLE_ID: ${{ secrets.KARTENSCANNER_GOOGLE_ID }}
+          GOOGLE_SECRET: ${{ secrets.KARTENSCANNER_GOOGLE_SECRET }}
+        run: |
+          if [ -z "$GOOGLE_ID" ] || [ -z "$GOOGLE_SECRET" ]; then
+            echo "::error::Die Secrets KARTENSCANNER_GOOGLE_ID und KARTENSCANNER_GOOGLE_SECRET fehlen (Settings > Secrets and variables > Actions). Anleitung: docs/installation/Google-Cloud-Kartenscanner.md"
+            exit 1
+          fi
+          python -c "import json, os; json.dump({'id': os.environ['GOOGLE_ID'], 'secret': os.environ['GOOGLE_SECRET']}, open('scanner/google_client.json', 'w'))"
+          if grep -q verschluesseln scanner/tabelle.py; then   # ältere Tags (bis v1.3.2) kennen das noch nicht
+            python -c "from scanner import tabelle as t; assert t.entschluesseln(t.verschluesseln('probe')) == 'probe'; print('DPAPI ok')"
+          fi
       - name: Kartenscanner.exe bauen
-        run: pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime --add-data scanner/static:scanner/static kartenscanner.py
+        run: pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime --add-data scanner/static:scanner/static --add-data scanner/google_client.json:scanner kartenscanner.py
       - name: Mit einer echten Karte prüfen (Ordner mit Umlaut)
         env:
           DATA_DIR: ${{ runner.temp }}/kartendaten
@@ -125,16 +138,18 @@ jobs:
         run: |
           ./dist/Kartenscanner.exe --ohne-browser > "$RUNNER_TEMP/scanner.log" 2>&1 &
           state() { curl -sf -X POST -H 'X-Kartenscanner: 1' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8770/api/zustand; }
+          # grep ohne -q: -q hört beim ersten Treffer auf zu lesen, curl kann dann nicht fertig schreiben (Exit 23),
+          # und mit pipefail scheitert der Schritt, obwohl die Seite stimmt
           ok=''
           for i in $(seq 1 90); do
-            if state | grep -q '"bereit": true'; then ok=1; break; fi
+            if state | grep '"bereit": true' > /dev/null; then ok=1; break; fi
             sleep 2
           done
           cat "$RUNNER_TEMP/scanner.log"
           test -n "$ok"
-          curl -sSf http://127.0.0.1:8770/ | grep -q 'Kartenscanner'
-          curl -sSf http://127.0.0.1:8770/qr.svg | grep -q 'xmlns="http://www.w3.org/2000/svg"'
-          curl -sSfk https://127.0.0.1:8771/ | grep -q 'Kartenscanner'
+          curl -sSf http://127.0.0.1:8770/ | grep 'Kartenscanner' > /dev/null
+          curl -sSf http://127.0.0.1:8770/qr.svg | grep 'xmlns="http://www.w3.org/2000/svg"' > /dev/null
+          curl -sSfk https://127.0.0.1:8771/ | grep 'Kartenscanner' > /dev/null
           curl -sSfk -o /dev/null https://127.0.0.1:8771/ca.crt
           test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://127.0.0.1:8771/api/start)" = 403
           taskkill //F //T //IM Kartenscanner.exe || true

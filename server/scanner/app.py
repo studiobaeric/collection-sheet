@@ -105,12 +105,13 @@ class Scanner:
         self.sheet_info = {}
         self.anfragen = {}          # Lauf -> [{id, art, seite, karte, text}] vom PC ans Handy
         self.tab = None
-        code = self.ab.settings.get('code')
-        if code:
+        self.anmeldung = None     # tabelle.Anmeldung, solange der Browser bei Google ist
+        g = self.ab.settings.get('google')
+        if g:
             try:
-                self.tab = connect(code)
-            except tabelle.Fehler as e:
-                self.sheet_error = str(e)
+                self.tab = connect(tabelle.entschluesseln(g['refresh']), g['datei'])
+            except (ValueError, OSError):  # z. B. Einstellungen von einem anderen Windows-Konto kopiert
+                self.sheet_error = 'Die gespeicherte Google-Anmeldung lässt sich nicht lesen. Bitte oben neu anmelden.'
         for p in self.ab.seiten.values():  # nach einem Neustart: Unerkanntes und Unversandtes weiter
             if p['status'] == 'erkennt':
                 self.todo.put(('seite', p['id']))
@@ -142,24 +143,57 @@ class Scanner:
     # Sheet
     # ------------------------------------------------------------------
 
-    def set_code(self, code):
-        tab = self.connect(code)
-        info = tab.call('hallo')
+    def google_start(self, redirect):
+        """Adresse für den Browser: Google-Anmeldung mit Datei-Auswahl, zurück an redirect (PC-Seite /google)"""
+        self.anmeldung = tabelle.Anmeldung(redirect)
+        return self.anmeldung.start()
+
+    def google_fertig(self, params):
+        """Rückleitung von Google -> Name der Tabelle ('' mit sheet_error, wenn sie noch nicht antwortet)"""
+        if not self.anmeldung:
+            raise Fehler('Diese Anmeldung ist abgelaufen. Bitte im Kartenscanner noch einmal „Mit Google anmelden“.')
+        try:
+            refresh, datei = self.anmeldung.fertig(params)
+        except tabelle.Fehler as e:
+            raise Fehler(str(e)) from e
+        self.anmeldung = None
+        self.set_google(refresh, datei)
+        return self.sheet_info.get('tabelle', '')
+
+    def set_google(self, refresh, datei):
+        # das alte Token nicht zurückgeben: Google widerriefe damit den ganzen Zugang des Kontos, auch das neue
         with self.lock:
-            self.tab, self.sheet_info, self.sheet_error = tab, info, ''
-            self.ab.settings['code'] = code.strip()
+            self.tab, self.sheet_info, self.sheet_error, self.bestand = self.connect(refresh, datei), {}, '', None
+            self.ab.settings['google'] = {'refresh': tabelle.verschluesseln(refresh), 'datei': datei}
+            self.ab.settings.pop('code', None)  # Verbindungscode bis 1.3.2
             self.ab.save_settings()
         self.refresh()
-        return info
+
+    def abmelden(self):
+        with self.lock:
+            old = self.ab.settings.pop('google', None)
+            self.ab.save_settings()
+            self.tab, self.sheet_info, self.sheet_error, self.bestand = None, {}, '', None
+        if old:
+            self._revoke(old)
+        return {}
+
+    @staticmethod
+    def _revoke(g):
+        try:
+            tabelle.abmelden(tabelle.entschluesseln(g['refresh']))
+        except (ValueError, OSError, KeyError):
+            pass
 
     def refresh(self):
         """Exemplare aus dem Sheet holen -> Liste oder None (dann steht der Grund in sheet_error)"""
         if not self.tab:
             return None
+        tab = self.tab
         try:
             if not self.sheet_info:
-                self.sheet_info = self.tab.call('hallo')
-            rows = self.tab.call('bestand')['rows']
+                self.sheet_info = tab.call('hallo')
+            rows = tab.call('bestand')['rows']
         except tabelle.Fehler as e:
             self.sheet_error = str(e)
             return None
@@ -169,7 +203,7 @@ class Scanner:
 
     def _need_sheet(self):
         if not self.tab:
-            raise Fehler('Bitte zuerst oben den Verbindungscode aus dem Sheet einfügen.')
+            raise Fehler('Bitte zuerst oben mit Google anmelden und deine Sammlung wählen.')
         rows = self.refresh()
         if rows is None:
             raise Fehler(self.sheet_error)
@@ -177,7 +211,7 @@ class Scanner:
 
     def sheet_call(self, aktion, **data):
         if not self.tab:
-            raise Fehler('Bitte zuerst oben den Verbindungscode aus dem Sheet einfügen.')
+            raise Fehler('Bitte zuerst oben mit Google anmelden und deine Sammlung wählen.')
         try:
             return self.tab.call(aktion, **data)
         except tabelle.Fehler as e:
@@ -514,6 +548,7 @@ class Scanner:
                                    ort=binder.get('ort', '') if binder else '',
                                    seitenListe=[self._page_brief(p) for p in pages]))
             return {'bereit': self.ready.is_set(), 'status': self.status, 'verbunden': bool(self.tab),
+                    'wartet': bool(getattr(self.tab, 'wartend', 0)), 'anmeldung': bool(self.ab.settings.get('google')),
                     'tabelle': self.sheet_info.get('tabelle', ''), 'tabelleFehler': self.sheet_error,
                     'laeufe': laeufe}
 
@@ -736,7 +771,7 @@ class Scanner:
                 self.ab.save_seite(page)
                 return
             if not self.tab:
-                raise Fehler('Bitte zuerst oben den Verbindungscode aus dem Sheet einfügen.')
+                raise Fehler('Bitte zuerst oben mit Google anmelden und deine Sammlung wählen.')
             page.update(status='senden', fehler='')
             self.ab.save_seite(page)
         self.send.put(('seite', page_id))
@@ -797,7 +832,7 @@ class Scanner:
             if any(p['status'] in ('bereit', 'erkennt') for p in self._update_parts(lauf, binder)[1]):
                 raise Fehler('Bitte erst alle Seiten prüfen.')
             if not self.tab:
-                raise Fehler('Bitte zuerst oben den Verbindungscode aus dem Sheet einfügen.')
+                raise Fehler('Bitte zuerst oben mit Google anmelden und deine Sammlung wählen.')
             lauf.update(status='senden', wahl='entfernen' if wahl == 'entfernen' else 'behalten',
                         einzeln={str(k): v for k, v in (einzeln or {}).items()}, fehlend=[str(e) for e in fehlend],
                         fehler='', fertig=True)

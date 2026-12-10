@@ -1,6 +1,6 @@
 """Was der Kartenscanner auf dem PC speichert (#70), im Ordner DATA/scanner:
 
-  einstellungen.json   Schlüssel für das Handy, Verbindungscode zum Sheet
+  einstellungen.json   Schlüssel für das Handy, Google-Anmeldung (Token mit DPAPI verschlüsselt, Datei-ID)
   ordner.json          Ordner mit Name, Ort, Fächern pro Seite und ihren Seiten (in Reihenfolge)
   laeufe.json          Scan-Läufe (neuer Ordner, Ordner aktualisieren, lose Karten)
   seiten/ID.json       je fotografierte Seite die erkannten Karten; ID.jpg das Foto, ID-roh.jpg bis zur Erkennung,

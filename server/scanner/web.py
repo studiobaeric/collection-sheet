@@ -11,6 +11,7 @@ Webseite im Browser des PCs den Scanner bedienen (eine fremde Seite darf diese K
 API: POST /api/NAME mit JSON, Antwort {ok: true, …} oder {ok: false, fehler}. Fotos gehen als JPEG im Rumpf.
 """
 import hmac
+import html
 import io
 import json
 import os
@@ -224,7 +225,8 @@ def pc_handler(scanner, info):
             'abschluss': lambda d: s.closing(d['lauf']),
             'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln'), d.get('fehlend')),
             'beenden': lambda d: s.close_simple(d['lauf']),
-            'verbinden': lambda d: {'tabelle': s.set_code(d.get('code', '')).get('tabelle', '')},
+            'google': lambda d: {'url': s.google_start('http://127.0.0.1:%d/google' % info['port'])},
+            'abmelden': lambda d: s.abmelden(),
             'neuLaden': neu_laden,
             'suche': lambda d: {'quelltext': s.sheet_call('suche').get('quelltext')},
             'aehnlich': lambda d: s.similar(d['seite'], d['karte'], d.get('ids') or []),
@@ -238,6 +240,18 @@ def pc_handler(scanner, info):
         def get(self, path):
             if path == '/qr.svg':
                 return self._send(200, qr, 'image/svg+xml')
+            if path == '/google':  # Rückleitung von Google; state schützt vor fremden Aufrufen (Anmeldung.fertig)
+                try:
+                    name = s.google_fertig(self.query)
+                    text = 'Angemeldet. Der Kartenscanner schreibt jetzt in „%s“.' % (name or 'deine Tabelle')
+                    if s.sheet_error:
+                        text += ' ' + s.sheet_error
+                except (app.Fehler, tabelle.Fehler) as e:
+                    text = str(e)
+                page = ('<!DOCTYPE html><meta charset="utf-8"><title>Kartenscanner</title><body style="font:16px sans-serif;'
+                        'padding:24px;max-width:640px"><p>%s</p><p>Du kannst diesen Tab schließen und im Kartenscanner '
+                        'weitermachen. <a href="/">Zum Kartenscanner</a></p>') % html.escape(text)
+                return self._send(200, page.encode('utf-8'), 'text/html; charset=utf-8')
             return super().get(path)
     return Pc
 
