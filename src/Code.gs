@@ -1948,7 +1948,7 @@ function refreshSheets_(ss, step) {
   if (dd) writeDexStatic_(dd, dexTop_());
   const view = ss.getSheetByName(SHEETS.view);
   const want = VIEW_HEADERS.concat(getViewExtras_());
-  const have = view.getRange(5, 1, 1, want.length + 1).getValues()[0];
+  const have = view.getRange(5, 1, 1, Math.min(want.length + 1, view.getMaxColumns())).getValues()[0]; // schmaler: neu aufbauen
   if (have.slice(0, want.length).join('\n') !== want.join('\n') || have[want.length] !== '') setupViewSheet_(ss, true);
   else applyRowHeights_(view);
   ensureFormulaRoom_();

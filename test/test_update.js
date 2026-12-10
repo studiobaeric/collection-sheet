@@ -726,6 +726,23 @@ t.section('Übernahme in eine Tabelle, deren Blätter von anderem Code stammen: 
 }
 
 // ---------------------------------------------------------------------------
+t.section('Übernahme mit vielen Zusatzspalten: Sammlung wird breiter als die der Vorlage');
+{
+  const W = makeWorld();
+  const old = setupEnv(W, { id: OLD_ID });
+  old.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'base', condition: 'NM', qty: 1 });
+  const names = Array.from({ length: 12 }, (_, i) => 'Extra ' + (i + 1));
+  old.sheet('Daten').insertColumnsAfter(30, names.length);
+  old.sheet('Daten').getRange(1, 31, 1, names.length).setValues([names]);
+  old.ctx.setViewExtras(names);
+  const env = setupEnv(W);
+  env.sources[OLD_ID] = old.ss;
+  const r = env.uiCall('takeoverRun', OLD_ID);
+  t.ok('12 Zusatzspalten: Übernahme läuft durch, Sammlung zeigt alle', r.cards === 1 && names.every(n => env.values('Sammlung')[4].indexOf(n) >= 0),
+    env.values('Sammlung')[4]);
+}
+
+// ---------------------------------------------------------------------------
 t.section('Übernahme aus einer Tabelle vor 1.0: abgelehnt (#36 B3)');
 {
   const env = setupEnv(makeWorld());

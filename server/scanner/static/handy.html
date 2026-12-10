@@ -412,7 +412,7 @@ async function startCam() {
 /** Rückkamera öffnen: die am Handy gewählte, sonst die Hauptkamera. Fragt man nur nach Rückkamera und hoher Auflösung,
  *  nimmt Chrome bei mehreren Rückkameras gern die Weitwinkelkamera (#79). */
 async function openCam() {
-  const open = (id) => navigator.mediaDevices.getUserMedia({ audio: false, video: id ? Object.assign({ deviceId: { exact: id } }, RES) : VIDEO });
+  const open = (id) => navigator.mediaDevices.getUserMedia({ audio: false, video: id ? Object.assign({ deviceId: { exact: id } }, LIVE) : VIDEO });
   const saved = localStorage.getItem(CAM_KEY);
   let s = saved ? await open(saved).catch(() => localStorage.removeItem(CAM_KEY)) : null;
   if (s) { st.cams = await backCams(); return s; }
@@ -444,8 +444,7 @@ async function nextCam() {
   if (cams.length < 2 || !st.track) return;
   const next = cams[(cams.findIndex((d) => d.deviceId === st.track.getSettings().deviceId) + 1) % cams.length];
   localStorage.setItem(CAM_KEY, next.deviceId);
-  st.stream.getTracks().forEach((t) => t.stop());
-  st.stream = null;
+  stopStream();  // auch in der Pause: startCam nimmt die Pause-Fläche weg
   await startCam();
   renderStrip();
   alertMsg('Kamera ' + (cams.indexOf(next) + 1) + ' von ' + cams.length + ': ' + next.label);
@@ -669,6 +668,7 @@ function toggleAuto() {
 
 async function shoot() {
   if (st.shooting || st.checking) return;
+  if ($('paused').style.display === 'block') return resumeCam();  // Auslöser in der Pause: erst die Kamera wecken
   const v = $('video');
   if (!st.stream || !v.videoWidth) { $('file').click(); return; }
   st.shooting = true;
