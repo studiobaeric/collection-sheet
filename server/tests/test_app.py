@@ -234,6 +234,7 @@ def test_new_binder_assigns_cards_and_keeps_the_page_order(setup):
     assert [k['info']['aktion'] for k in detail['karten']] == ['zuordnen', 'neu', 'neu']
     assert detail['karten'][0]['info']['exemplar']['variant'] == 'reverse'
     s.change_card(p1, 2, {'weg': True})
+    s.change_card(p1, 1, {'variante': 'cosmic'})            # Cosmic Holo (#88)
     s.change_card(p2, 1, {'wahl': 1, 'variante': 'reverse', 'zustand': 'NM', 'sprache': 'EN'})
     s.accept(p2)                                             # die zweite Seite zuerst
     s.accept(p1)
@@ -242,6 +243,7 @@ def test_new_binder_assigns_cards_and_keeps_the_page_order(setup):
     assert sheet.count(1, 'Mein Ordner') == 1 and sheet.count(1) == 1       # zugeordnet, nicht neu
     assert sheet.count(2, 'Mein Ordner') == 1 and sheet.count(2, 'Andere') == 1
     assert sheet.count(3, 'Mein Ordner') == 1                               # Karte 3 auf Seite 1 weggelassen
+    assert [r['variant'] for r in sheet.rows if r['id'] == 'sv1-2' and r['ordner'] == 'Mein Ordner'] == ['cosmic']
     assert [r for r in sheet.rows if r['id'] == 'sv2-4'][0]['cond'] == 'NM'
     binder = s.ab.ordner[s.ab.laeufe[lauf['id']]['ordner']]
     assert binder['seiten'] == [p1, p2] and binder['ort'] == 'Regal oben'

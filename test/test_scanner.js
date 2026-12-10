@@ -184,6 +184,20 @@ t.section('Weniger Läufe, kein Nachziehen (#86)');
   x.afterEdit_ = echt;
 }
 
+t.section('Cosmic Holo (#88)');
+{
+  const e = setup();
+  const x = e.ctx;
+  const r = post(e, { aktion: 'seite', rid: 'cos1', ops: [{ op: 'neu', id: 'swsh3-025', variant: 'cosmic', cond: 'NM', lang: 'DE', ordner: 'Rot' }] });
+  const d = e.data().find(z => z.id === 'swsh3-025');
+  ok('Scanner: Variante cosmic mit Holo-Trend', r.ok && d && d.variant === 'cosmic' && d.price === 3.25 && d.extras.Ordner === 'Rot', [r, d]);
+  ok('Bestand meldet cosmic', post(e, { aktion: 'bestand' }).rows.some(z => z.id === 'swsh3-025' && z.variant === 'cosmic'));
+  e.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'cosmic', qty: 1 });
+  ok('Hinzufügen in der Seitenleiste: Cosmic Holo', J(rowsOf(e, 'swsh3-025')) === J([['cosmic', 'NM', 'Rot', 1], ['cosmic', '', '', 1]]), rowsOf(e, 'swsh3-025'));
+  eq('Variante aus Text (Daten, Import)', ['Cosmos Holo', 'cosmic holo', 'Cosmic-Holo'].map(v => x.variantCode_(v)), ['cosmic', 'cosmic', 'cosmic']);
+  ok('Preis ohne Holo-Trend: der normale', x.priceFor_({ trend: 1 }, 'cosmic') === 1 && x.priceFor_({ trend: 1, 'trend-holo': 2 }, 'cosmic') === 2);
+}
+
 t.section('Stillgelegte Tabelle');
 c.settingsSetMany_({ TAKEN_OVER_BY: 'https://docs.google.com/spreadsheets/d/NEU/edit', TAKEN_OVER_AT: '07.12.2026 10:00' });
 ok('übernommene Tabelle: Hinweis auf die neue', /übernommen.*Andere Tabelle wählen/.test(post(env, { aktion: 'hallo' }).fehler));

@@ -263,7 +263,7 @@ var START = '<?!= typeof start === "string" ? start : "" ?>'; // erster Bereich:
 var PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 342"><rect width="245" height="342" rx="12" fill="#e8eaed"/>' +
   '<text x="122" y="178" font-size="24" text-anchor="middle" fill="#80868b" font-family="Arial">kein Bild</text></svg>');
-var VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition' };
+var VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition', cosmic: 'Cosmic Holo' };
 var CONDITIONS = ['', 'MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 var CONDITION_LABELS = { MT: 'Mint – perfekt', NM: 'Near Mint – fast perfekt', EX: 'Excellent – leichte Spuren', GD: 'Good – sichtbare Spuren', LP: 'Light Played – leicht bespielt', PL: 'Played – stark bespielt', PO: 'Poor – beschädigt' };
 // Kartensprachen [{code, label}], wird von getUiConfig() überschrieben
@@ -782,6 +782,8 @@ function renderConfirm(c, notes) {
   }
   if (c.canReverse) html += '<label class="check"><input type="checkbox" id="cReverse" onchange="variantChanged(\'reverse\')"> Reverse Holo</label>';
   if (c.canFirstEdition) html += '<label class="check"><input type="checkbox" id="cFirst" onchange="variantChanged(\'first\')"> 1. Edition</label>';
+  // Cosmic Holo kennt tcgdex nicht (#88): bei jeder Karte
+  html += '<label class="check"><input type="checkbox" id="cCosmic" onchange="variantChanged(\'cosmic\')"> Cosmic Holo</label>';
   // ohne Anzahl (#50): jedes Hinzufügen ist ein Exemplar mit eigenem Zustand und eigener Sprache
   html += '<div class="row"><div><label for="cCond">Zustand</label><select id="cCond">' + condOptions('') + '</select></div>' +
     '<div><label for="cLang">Sprache</label><select id="cLang">' + langOptions('DE') + '</select></div></div>' +
@@ -793,26 +795,30 @@ function renderConfirm(c, notes) {
   $('addResults').innerHTML = html;
   if (cp && cp.variant === 'reverse' && $('cReverse')) $('cReverse').checked = true;
   else if (cp && cp.variant === 'firstEdition' && $('cFirst')) $('cFirst').checked = true;
+  else if (cp && cp.variant === 'cosmic') $('cCosmic').checked = true;
   updatePrice();
 }
 
 function chosenVariant() {
   if ($('cReverse') && $('cReverse').checked) return 'reverse';
   if ($('cFirst') && $('cFirst').checked) return 'firstEdition';
+  if ($('cCosmic') && $('cCosmic').checked) return 'cosmic';
   return 'base';
 }
 
+/** Die Haken der Varianten schließen sich aus */
 function variantChanged(which) {
-  if (which === 'reverse' && $('cReverse').checked && $('cFirst')) $('cFirst').checked = false;
-  if (which === 'first' && $('cFirst').checked && $('cReverse')) $('cReverse').checked = false;
+  var ids = { reverse: 'cReverse', first: 'cFirst', cosmic: 'cCosmic' };
+  if ($(ids[which]).checked) Object.keys(ids).forEach(function (k) { if (k !== which && $(ids[k])) $(ids[k]).checked = false; });
   updatePrice();
 }
 
 function updatePrice() {
   var c = state.current, v = chosenVariant();
-  var p = c.prices ? (v === 'reverse' ? c.prices.reverse : v === 'firstEdition' ? c.prices.firstEdition : c.prices.base) : null;
+  var p = c.prices ? c.prices[v] : null;
   var label = v === 'base' ? c.baseLabel : VARIANT_LABELS[v];
   $('cPrice').textContent = 'Trend: ' + eur(p) + ' (' + label + ')' + (v === 'firstEdition' && p != null ? ' – kein eigener 1.-Edition-Preis' : '') +
+    (v === 'cosmic' && p != null ? ' – kein eigener Cosmic-Holo-Preis' : '') +
     (c.priceUpdated ? ', Stand ' + c.priceUpdated : '');
 }
 
@@ -1597,17 +1603,17 @@ function openEdit(i, j) {
   }
 }
 
-/** Variante im Bearbeiten: freie Karte ihr Code, sonst 'reverse' | 'firstEdition' | 'base' (Haken wie beim Hinzufügen) */
+/** Variante im Bearbeiten: freie Karte ihr Code, sonst 'reverse' | 'firstEdition' | 'cosmic' | 'base' (Haken wie beim Hinzufügen) */
 function editVariantOf(g) {
   if (g.isFree) return g.variant || 'normal';
-  return g.variant === 'reverse' || g.variant === 'firstEdition' ? g.variant : 'base';
+  return g.variant === 'reverse' || g.variant === 'firstEdition' || g.variant === 'cosmic' ? g.variant : 'base';
 }
 function editVariantPick(i, which, on) {
   var g = state.groups[i];
   if (!g || !g.edit) return;
   g.edit.variant = on ? which : 'base';
-  var other = $(which === 'reverse' ? 'eFirst' + i : 'eRev' + i);
-  if (on && other) other.checked = false; // schließen sich aus wie beim Hinzufügen
+  var ids = { reverse: 'eRev', firstEdition: 'eFirst', cosmic: 'eCosmic' };
+  if (on) Object.keys(ids).forEach(function (k) { if (k !== which && $(ids[k] + i)) $(ids[k] + i).checked = false; }); // schließen sich aus wie beim Hinzufügen
 }
 /** Haken bzw. Auswahl für die Variante im Bearbeiten */
 function editVariantHtml(g, i) {
@@ -1625,6 +1631,7 @@ function editVariantHtml(g, i) {
   if (c.canFirstEdition || e.variant === 'firstEdition') {
     html += '<label class="check"><input type="checkbox" id="eFirst' + i + '"' + (e.variant === 'firstEdition' ? ' checked' : '') + ' onchange="editVariantPick(' + i + ',\'firstEdition\',this.checked)"> 1. Edition</label>';
   }
+  html += '<label class="check"><input type="checkbox" id="eCosmic' + i + '"' + (e.variant === 'cosmic' ? ' checked' : '') + ' onchange="editVariantPick(' + i + ',\'cosmic\',this.checked)"> Cosmic Holo</label>';
   return html;
 }
 /** Feld „Form“ je Pokémon der Karte mit Formen (#55) */
@@ -1819,7 +1826,7 @@ function sendPrice(g, price) {
 
 // Freie Karte mit tcgdex-Karte verknüpfen
 /** Variante der freien Karte übernehmen; Normal heißt: Grundvariante der tcgdex-Karte (z. B. Holo bei alten Holos) */
-function linkVariant(g) { return g.variant === 'reverse' || g.variant === 'firstEdition' || g.variant === 'holo' ? g.variant : 'base'; }
+function linkVariant(g) { return g.variant === 'reverse' || g.variant === 'firstEdition' || g.variant === 'holo' || g.variant === 'cosmic' ? g.variant : 'base'; }
 
 function openLink(i) {
   var g = state.groups[i];

@@ -43,6 +43,8 @@ const TERMS_SEED = [
   ['1. Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
   ['Erste Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
   ['First Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
+  ['Cosmic Holo', 'Variante', 'cosmic', 'Name und Spalten'],
+  ['Cosmos Holo', 'Variante', 'cosmic', 'Name und Spalten'],
   ['Mint', 'Zustand', 'MT', 'Name und Spalten'],
   ['Near Mint', 'Zustand', 'NM', 'Name und Spalten'],
   ['Excellent', 'Zustand', 'EX', 'Name und Spalten'],
@@ -459,7 +461,7 @@ function quSetupTerms_(ss) {
   try {
     sh.getRange(1, 1).setNote('Wort oder Kürzel aus deiner Liste, z. B. „Rev Holo“ oder „Near Mint“. Groß- und Kleinschreibung egal.');
     sh.getRange(1, 2).setNote('Variante, Zustand, Sonderversion, Sprache oder Ignorieren (das Wort wird dann nur aus dem Namen entfernt).');
-    sh.getRange(1, 3).setNote('Variante: normal, holo, reverse oder firstEdition. Zustand: MT, NM, EX, GD, LP, PL, PO. ' +
+    sh.getRange(1, 3).setNote('Variante: normal, holo, reverse, firstEdition oder cosmic. Zustand: MT, NM, EX, GD, LP, PL, PO. ' +
       'Sprache: DE, EN, JP … Sonderversion: der Text, der in der Sammlung erscheinen soll.');
     sh.getRange(1, 4).setNote('„Name und Spalten“: wird auch im Kartennamen erkannt und dort entfernt. „nur Spalten“: nur in eigenen Spalten wie Zustand oder Variante.');
   } catch (e) { /* Notizen sind nur Hilfe */ }
@@ -1215,7 +1217,7 @@ function quNormCfg_(cfg) {
   QU_FIELDS.forEach(function (f) { cols[f] = quColIndex_(inCols[f]); });
   const fx = cfg.fixed || {};
   const fixedLang = String(fx.lang == null ? '' : fx.lang).trim();
-  const variants = ['normal', 'holo', 'reverse', 'firstEdition'];
+  const variants = Object.keys(VARIANT_LABELS);
   const fixed = {
     lang: fixedLang ? langCode_(fixedLang) : '',
     cond: condCode_(fx.cond) || '',
@@ -1586,7 +1588,7 @@ function erUtf8Len_(s) {
 function erVariantCode_(x) {
   const s = erText_(x).toLowerCase();
   if (!s) return '';
-  const codes = ['normal', 'holo', 'reverse', 'firstEdition'];
+  const codes = Object.keys(VARIANT_LABELS);
   for (let i = 0; i < codes.length; i++) {
     if (codes[i].toLowerCase() === s || String(VARIANT_LABELS[codes[i]]).toLowerCase() === s) return codes[i];
   }

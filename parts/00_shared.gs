@@ -43,6 +43,8 @@ const TERMS_SEED = [
   ['1. Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
   ['Erste Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
   ['First Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
+  ['Cosmic Holo', 'Variante', 'cosmic', 'Name und Spalten'],
+  ['Cosmos Holo', 'Variante', 'cosmic', 'Name und Spalten'],
   ['Mint', 'Zustand', 'MT', 'Name und Spalten'],
   ['Near Mint', 'Zustand', 'NM', 'Name und Spalten'],
   ['Excellent', 'Zustand', 'EX', 'Name und Spalten'],

@@ -23,7 +23,7 @@ from . import ablage, daten, plan, tabelle, vision
 
 LANGS = ('DE', 'EN', 'FR', 'IT', 'ES', 'PT', 'NL', 'PL', 'JP', 'KO', 'ZH')  # wie im Sheet (LANGS in Code.gs)
 CONDITIONS = ('', 'MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO')
-VARIANTS = ('base', 'reverse', 'firstEdition')
+VARIANTS = ('base', 'reverse', 'firstEdition', 'cosmic')  # wie VARIANT_LABELS in src/Code.gs
 FAECHER = {4: (2, 2), 9: (3, 3), 12: (3, 4)}  # Fächer pro Seite -> (Spalten, Reihen)
 PHOTO_MAX = 2400            # lange Seite des gespeicherten Fotos
 SCAN_MAX = 3000             # so groß erkennt der Scanner (wie bei der Messung, scanner.measure)

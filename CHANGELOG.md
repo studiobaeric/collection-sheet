@@ -17,6 +17,8 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Nach „Neue Version holen“ nur noch Link und kurze Schritte
 - Kartenscanner bucht Seiten schneller ins Sheet
 - Kartenscanner-Anfragen kosten im Sheet weniger Skriptzeit
+- Variante Cosmic Holo im Kartenscanner und in der Seitenleiste
+- Paldea-Tauros und Galar-Flampivian zählen zur Regionalform
 
 ## [1.3.3] – 2026-12-09
 

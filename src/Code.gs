@@ -123,7 +123,8 @@ const LANGS = [['DE', 'Deutsch'], ['EN', 'Englisch'], ['FR', 'Französisch'], ['
   ['ES', 'Spanisch'], ['PT', 'Portugiesisch'], ['NL', 'Niederländisch'], ['PL', 'Polnisch'],
   ['JP', 'Japanisch'], ['KO', 'Koreanisch'], ['ZH', 'Chinesisch']];
 const SORT_OPTIONS = ['Set und Nummer', 'Name', 'Wert', 'Zuletzt hinzugefügt'];
-const VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition' };
+// cosmic (#88): Cosmic Holo kennt tcgdex nicht als Variante, darum bei jeder Karte wählbar
+const VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition', cosmic: 'Cosmic Holo' };
 const SUFFIX_RE = /^(.*?)[\s\-]+(ex|EX|GX|V|VMAX|VSTAR|V-UNION|BREAK|LV\.X|Lv\.X|δ|☆|◇)$/;
 const EUR_FORMAT = '#,##0.00 "€"';
 const DATE_TIME_FORMAT = 'dd.mm.yyyy hh:mm';
@@ -998,7 +999,7 @@ function groupRows_(rows) {
 
 /**
  * Variante als Code: Codes in beliebiger Schreibweise und Anzeigenamen ('Reverse Holo', '1. Edition',
- * 'Non Holo' …) -> normal/holo/reverse/firstEdition. Unbekannter Text bleibt, wie er ist.
+ * 'Non Holo', 'Cosmos Holo' …) -> normal/holo/reverse/firstEdition/cosmic. Unbekannter Text bleibt, wie er ist.
  */
 function variantCode_(x) {
   const raw = x == null ? '' : x;
@@ -1009,7 +1010,9 @@ function variantCode_(x) {
     'holo': 'holo',
     'reverse': 'reverse', 'reverse holo': 'reverse', 'reverse-holo': 'reverse', 'reverseholo': 'reverse', 'rev holo': 'reverse',
     'firstedition': 'firstEdition', 'first edition': 'firstEdition', '1. edition': 'firstEdition', '1.edition': 'firstEdition',
-    '1st edition': 'firstEdition', 'erste edition': 'firstEdition'
+    '1st edition': 'firstEdition', 'erste edition': 'firstEdition',
+    'cosmic': 'cosmic', 'cosmic holo': 'cosmic', 'cosmic-holo': 'cosmic', 'cosmicholo': 'cosmic',
+    'cosmos': 'cosmic', 'cosmos holo': 'cosmic', 'cosmos-holo': 'cosmic', 'cosmosholo': 'cosmic'
   };
   return map[s] || raw;
 }
@@ -2510,7 +2513,8 @@ function groupsFormula_(extras) {
     'Name Anzeige': 'IF(EXACT(src, "en-Ersatz"), nam & " (EN)", nam)',
     'Nummer Anzeige': 'IF(szz=0, lid, lid & "/" & szz)',
     'Variante Anzeige': 'IF(EXACT(vrt, "holo"), "' + VARIANT_LABELS.holo + '", IF(EXACT(vrt, "reverse"), "' + VARIANT_LABELS.reverse +
-      '", IF(EXACT(vrt, "firstEdition"), "' + VARIANT_LABELS.firstEdition + '", "' + VARIANT_LABELS.normal + '")))',
+      '", IF(EXACT(vrt, "firstEdition"), "' + VARIANT_LABELS.firstEdition + '", IF(EXACT(vrt, "cosmic"), "' + VARIANT_LABELS.cosmic +
+      '", "' + VARIANT_LABELS.normal + '"))))',
     'Preis Anzeige': 'IF(ISNUMBER(prc), prc, "kein Preis")',
     'Pokédex-Nr.': 'dex'
   };
@@ -3211,6 +3215,10 @@ function cardmarket_(card) {
 function priceFor_(cm, variant) {
   if (!cm) return null;
   if (variant === 'reverse') return toNum_(cm['trend-holo']);
+  if (variant === 'cosmic') { // eigenen Preis gibt es nicht (#88): der Holo-Trend, sonst der normale
+    const h = toNum_(cm['trend-holo']);
+    return h != null ? h : toNum_(cm.trend);
+  }
   const t = toNum_(cm.trend);
   if (t != null) return t;
   return variant === 'holo' ? toNum_(cm['trend-holo']) : null;
@@ -3608,7 +3616,8 @@ function cardInfo_(card, lang, en) {
   const s = summarizeCard_(card, lang);
   if (!s.image && lang === 'de' && en && en.image) s.image = en.image;
   s.priceFromEn = fromEn;
-  s.prices = { base: priceFor_(cm, s.baseVariant), reverse: priceFor_(cm, 'reverse'), firstEdition: priceFor_(cm, 'firstEdition') };
+  s.prices = { base: priceFor_(cm, s.baseVariant), reverse: priceFor_(cm, 'reverse'), firstEdition: priceFor_(cm, 'firstEdition'),
+    cosmic: priceFor_(cm, 'cosmic') };
   s.priceUpdated = cm ? ymdOf_(cm.updated) : '';
   return s;
 }
@@ -3943,7 +3952,7 @@ function addRidPut_(rid, res) {
 }
 /**
  * Karte speichern (saveStore_). req = {id, lang ('de'|'en' Datensprache),
- * variant: 'base'|'reverse'|'firstEdition', condition, qty, inputName, cardLang (Sprache der Karte, Standard 'DE'),
+ * variant: 'base'|'reverse'|'firstEdition'|'cosmic', condition, qty, inputName, cardLang (Sprache der Karte, Standard 'DE'),
  * version (Sonderversion, Standard ''), ownPrice (Zahl|null|''), rid (Anfrage-ID, optional),
  * cards (optional: die Kartendaten von der Suche im Browser, [{lang, id, data}], dann kein Abruf bei tcgdex)}
  * -> {eid, key, gkey, count, message, delta (collDelta_)}; schon gespeicherte rid: dieselbe Antwort mit repeat: true,
@@ -3970,6 +3979,7 @@ function addCard(req) {
   let variant = baseVariant_(v);
   if (req.variant === 'reverse') variant = 'reverse';
   if (req.variant === 'firstEdition') variant = 'firstEdition';
+  if (req.variant === 'cosmic') variant = 'cosmic';
   const cond = condCode_(req.condition) || '';
 
   const p = cardmarketWithFallback_(card, lang, given);
@@ -4228,7 +4238,7 @@ function scannerOrdner_(x) {
 
 /**
  * Vorgänge einer Seite (neuer Ordner, lose Karten) oder eines Ordner-Abschlusses übernehmen. Jeder Vorgang betrifft ein
- * Stück (server/scanner/plan.py): {op: 'neu', id, variant ('base'|'reverse'|'firstEdition'), cond, lang, ordner},
+ * Stück (server/scanner/plan.py): {op: 'neu', id, variant ('base'|'reverse'|'firstEdition'|'cosmic'), cond, lang, ordner},
  * {op: 'zuordnen', eid, ordner} (ein Stück ohne Ordner kommt in den Ordner), {op: 'ohneOrdner', eid}, {op: 'entfernen', eid}.
  * Alle oder keiner: Passt einer nicht mehr zur Sammlung (der PC kannte einen älteren Stand), ändert sich nichts.
  * rid: Kennung der Seite; kommt sie noch einmal (die Antwort ging unterwegs verloren), ändert sich nichts mehr.
@@ -4354,7 +4364,7 @@ function scannerApply_(st, ops, cards, look) {
 
 /** Vorgang neu: ein Stück wie Hinzufügen in der Seitenleiste, mit Ordner. s: Karte aus scannerCards_ */
 function scannerAdd_(st, o, s, now) {
-  const variant = o.variant === 'reverse' || o.variant === 'firstEdition' ? o.variant : s.baseVariant;
+  const variant = o.variant === 'reverse' || o.variant === 'firstEdition' || o.variant === 'cosmic' ? o.variant : s.baseVariant;
   const price = priceFor_(s.cm, variant);
   const priceDate = s.cm ? dateText_(s.cm.updated) : '';
   const extras = {};
@@ -4715,7 +4725,7 @@ function revertAdjust(token) {
 /**
  * Exemplar-Zeile bearbeiten. changes = {cond?, cardLang?, version?, variant?, extras?: {Name: Wert}} (nur Angegebenes
  * ändert sich), qty = wie viele Exemplare dieser Zeile (Standard: alle). Bei qty < Anzahl wird die Zeile geteilt.
- * variant (#54): Code wie in VARIANT_LABELS; bei tcgdex-Karten nur eine Variante, die die Karte laut tcgdex hat, mit
+ * variant (#54): Code wie in VARIANT_LABELS; bei tcgdex-Karten nur eine Variante, die die Karte laut tcgdex hat (oder Cosmic Holo), mit
  * dem Trendpreis dieser Variante. cards wie bei addCard (optional, Kartendaten aus dem Browser).
  * Hat danach eine andere Zeile denselben Schlüssel, dieselbe Herkunft und dieselbe Quellzeile, wird zusammengelegt.
  * -> {ok, eid (Ergebniszeile), gkey, delta (collDelta_: alte und neue Gruppe; fehlt, wenn sich nichts änderte)}
@@ -4876,7 +4886,7 @@ function editVariant_(eid, variant, cards) {
   const card = fetchCard_(lang, id, null, given);
   if (!card) throw new Error('Karte ' + id + ' nicht gefunden, nichts geändert.');
   const v = card.variants || {};
-  if (want !== baseVariant_(v) && !v[want]) {
+  if (want !== baseVariant_(v) && want !== 'cosmic' && !v[want]) {
     throw new Error('Diese Karte gibt es laut tcgdex nicht als ' + VARIANT_LABELS[want] + ', nichts geändert.');
   }
   const p = cardmarketWithFallback_(card, lang, given);
@@ -4906,7 +4916,7 @@ function setGroupOwnPrice(gkey, price) {
 }
 
 /**
- * Freie Gruppe mit einer tcgdex-Karte verknüpfen. dataLang 'de'|'en', variant 'base'|'reverse'|'firstEdition'
+ * Freie Gruppe mit einer tcgdex-Karte verknüpfen. dataLang 'de'|'en', variant 'base'|'reverse'|'firstEdition'|'cosmic'
  * (auch 'normal'/'holo'). Zustand, Sprache, Sonderversion, Anzahl, Herkunft, Zusatzwerte und eigener Preis bleiben.
  * Zeilen „von Hand“ mit nun gleichem Schlüssel werden zusammengelegt. cards wie bei addCard (optional).
  * -> {gkey (neu), delta (collDelta_)}
@@ -6271,6 +6281,8 @@ const DEX_FORM_GROUPS = [['mega', 'Mega'], ['regional', 'Regionalformen'], ['gma
 const POKEAPI_CSV = 'https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/';
 const DEX_FORMS_DAYS = 7;
 const DEX_REGIONS = { alola: ['Alola', 'Alolan'], galar: ['Galar', 'Galarian'], hisui: ['Hisui', 'Hisuian'], paldea: ['Paldea', 'Paldean'] };
+// deutsche Namen, die PokeAPI nicht hat (#89: sonst „Paldea-Tauros (Paldean Form (Combat Breed))“)
+const DEX_FORM_DE = { 'combat-breed': 'Gefechtsvariante', 'blaze-breed': 'Flammenvariante', 'aqua-breed': 'Flutenvariante' };
 
 /** CSV-Text -> Zeilen (Felder in Anführungszeichen dürfen Kommas und "" enthalten). */
 function csvRows_(text) {
@@ -6388,7 +6400,7 @@ function dexFormNames_(e, spDe, spEn) {
     const r = DEX_REGIONS[m[1]];
     const rest = fi.replace(m[1], '').replace(/^-+|-+$/g, '');
     const extra = rest ? ' (' + ((e.n.en && e.n.en.form) || rest) + ')' : '';
-    cde = r[0] + '-' + spDe + extra;
+    cde = r[0] + '-' + spDe + (DEX_FORM_DE[rest] ? ' (' + DEX_FORM_DE[rest] + ')' : extra);
     cen = r[1] + ' ' + spEn + extra;
   } else if (e.grp === 'gmax') {
     cde = 'Gigadynamax-' + spDe; cen = 'Gigantamax ' + spEn;
@@ -6513,14 +6525,23 @@ function dexFormIndex_(rows) {
           put(p[0] + de + l, r.token); put(p[1] + en + l, r.token);
           if (sp.megas === 1) { put(p[0] + de, r.token); put(p[1] + en, r.token); }
         });
-      } else if (r.grp === 'regional') {
-        const m = /(alola|galar|hisui|paldea)/.exec(r.key);
-        if (m) { put(DEX_REGIONS[m[1]][0] + de, r.token); put(DEX_REGIONS[m[1]][1] + en, r.token); }
       } else if (r.grp === 'gmax') {
         put('Gigadynamax-' + de, r.token); put('Gigantamax ' + en, r.token);
         sp.gmax.push(r.token);
       }
     });
+    // „Alola-Vulpix“ -> die Regionalform. Hat eine Art mehrere Formen einer Region (Paldea-Tauros, Galar-Flampivian),
+    // nennt der Kartenname sie nicht: dann die erste, also Gefechtsvariante bzw. Normalmodus (#89).
+    const reg = {};
+    sp.forms.filter(function (r) { return r.grp === 'regional'; })
+      .sort(function (a, b) { return Number(a.form) - Number(b.form); }).forEach(function (r) {
+        const m = /(alola|galar|hisui|paldea)/.exec(r.key);
+        if (!m) return;
+        [DEX_REGIONS[m[1]][0] + de, DEX_REGIONS[m[1]][1] + en].forEach(function (k) {
+          k = dexSquash_(k);
+          if (k && !reg[k]) { reg[k] = true; sp.keys[k] = r.token; }
+        });
+      });
   });
   return { byNr: byNr, byToken: byToken };
 }

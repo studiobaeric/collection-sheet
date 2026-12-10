@@ -189,7 +189,7 @@ kbd { border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 4p
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const GRID = { 4: [2, 2], 9: [3, 3], 12: [3, 4] };          // Fächer -> Spalten, Reihen (wie FAECHER in app.py)
-const VARIANTS = [['base', 'Standard'], ['reverse', 'Reverse Holo'], ['firstEdition', '1. Edition']];
+const VARIANTS = [['base', 'Standard'], ['reverse', 'Reverse Holo'], ['firstEdition', '1. Edition'], ['cosmic', 'Cosmic Holo']];
 const CONDS = [['', 'ohne Angabe'], ['MT', 'Mint'], ['NM', 'Near Mint'], ['EX', 'Excellent'], ['GD', 'Good'], ['LP', 'Light Played'], ['PL', 'Played'], ['PO', 'Poor']];
 const LANGS = [['DE', 'Deutsch'], ['EN', 'Englisch'], ['FR', 'Französisch'], ['IT', 'Italienisch'], ['ES', 'Spanisch'], ['PT', 'Portugiesisch'],
   ['NL', 'Niederländisch'], ['PL', 'Polnisch'], ['JP', 'Japanisch'], ['KO', 'Koreanisch'], ['ZH', 'Chinesisch']];
@@ -691,7 +691,7 @@ function exemplarHtml(k, ed) {
 }
 
 function exText(r) {
-  // im Sheet steht die Variante als normal, holo, reverse oder firstEdition
+  // im Sheet steht die Variante als normal, holo, reverse, firstEdition oder cosmic
   return [{ normal: 'Normal', holo: 'Holo' }[r.variant] || label(VARIANTS, r.variant), r.cond || 'ohne Zustand', r.lang].filter(Boolean).join(', ');
 }
 
