@@ -8,8 +8,10 @@ Abläufe (Lauf) vom Handy aus: neuer Ordner, Ordner aktualisieren (einzelne Seit
 Seiten eines neuen Ordners und lose Karten gehen beim Übernehmen gleich ins Sheet. Eine Aktualisierung sammelt die
 geprüften Seiten und gleicht beim Abschluss den ganzen Ordner ab (scanner.plan).
 """
+import copy
 import os
 import queue
+import shutil
 import sys
 import threading
 import time
@@ -440,8 +442,9 @@ class Scanner:
 
     @staticmethod
     def _counts(p):
-        """zählt bei der Nummer der Fotos eines Laufs mit (nicht verworfen, keine Löschung einer gespeicherten Seite)"""
-        return bool(p) and p.get('status') != 'verworfen' and not p.get('loeschen')
+        """zählt bei der Nummer der Fotos eines Laufs mit (nicht verworfen, keine Löschung oder Fassung einer gespeicherten
+        Seite: die hat das Handy nicht fotografiert)"""
+        return bool(p) and p.get('status') != 'verworfen' and not p.get('loeschen') and not p.get('kopie')
 
     def set_replaces(self, page_id, ersetzt):
         """Handy: welche gespeicherte Seite das Foto ersetzt (None: neue Seite)"""
@@ -452,6 +455,7 @@ class Scanner:
                 raise Fehler('Diese Seite gibt es im Ordner nicht.')
             page.update(ersetzt=ersetzt or None, ersetztFest=True)
             self.ab.save_seite(page)
+            self._drop_copies(page)
 
     def finish(self, lauf_id):
         """Handy: alle Seiten fotografiert"""
@@ -524,7 +528,16 @@ class Scanner:
         binder = self.ab.ordner.get(page.get('ordner') or '')
         if lauf['art'] == 'aktualisieren' and binder and not page.get('ersetztFest'):
             stored = [(s, plan.ids_of(self.ab.seiten[s])) for s in binder['seiten'] if s in self.ab.seiten]
-            page['ersetzt'] = plan.match(ids, stored, {p.get('ersetzt') for p in others})
+            page['ersetzt'] = plan.match(ids, stored, {p.get('ersetzt') for p in others if not p.get('kopie')})
+        self._drop_copies(page)
+
+    def _drop_copies(self, page):
+        """Ein Foto ersetzt eine gespeicherte Seite: Ihre Fassung ohne verschobene Karte (kopie) gilt nicht mehr"""
+        if page.get('ersetzt') and not page.get('kopie'):
+            lauf = self.ab.laeufe.get(page['lauf'])
+            for p in self._run_pages(lauf):
+                if p.get('kopie') and p.get('ersetzt') == page['ersetzt']:
+                    self.delete_page(p['id'])
 
     def _doubles(self, lauf):
         """Doppelt fotografiert: Jede Seite zeigt auf die erste frühere Seite des Laufs mit fast denselben Karten
@@ -532,7 +545,7 @@ class Scanner:
         seen = []
         for sid in lauf['seiten'] if lauf else []:
             p = self.ab.seiten.get(sid)
-            if not p or p['status'] in ('verworfen', 'erkennt'):
+            if not p or p['status'] in ('verworfen', 'erkennt') or p.get('kopie'):
                 continue
             ids = plan.ids_of(p)
             new = next((q['id'] for q in seen if len(ids) >= 2 and q['id'] not in (p.get('nichtDoppelt') or [])
@@ -568,7 +581,7 @@ class Scanner:
     def _page_brief(self, p, binder=None):
         karten = p.get('karten') or []
         stored = binder['seiten'] if binder else []
-        return {'loeschen': bool(p.get('loeschen')), 'ordnerId': binder['id'] if binder else '',
+        return {'loeschen': bool(p.get('loeschen')), 'kopie': bool(p.get('kopie')), 'ordnerId': binder['id'] if binder else '',
                 'ersetztNr': stored.index(p['ersetzt']) + 1 if p.get('ersetzt') in stored else None,'id': p['id'], 'nr': p['nr'], 'status': p['status'], 'karten': len(karten), 'aenderung': p.get('aenderung', 0),
                 'unsicher': sum(1 for c in karten if c.get('unsicher') and not c.get('weg')),
                 'doppelt': p.get('doppelt'), 'fehler': p.get('fehler', '')}
@@ -871,13 +884,14 @@ class Scanner:
         old = Counter(plan.ids_of(old_page)) if old_page else Counter()
         mine = Counter(plan.ids_of(page))
         fehlend, seen = [], set()
-        for k in filter(None, map(plan.chosen, (old_page or {}).get('karten') or [])):
-            if k['id'] in seen or old[k['id']] <= mine[k['id']]:
+        for c in (old_page or {}).get('karten') or []:
+            k = plan.chosen(c)
+            if not k or k['id'] in seen or old[k['id']] <= mine[k['id']]:
                 continue
             seen.add(k['id'])
             stand = ('gefunden' if after[k['id']] >= before[k['id']] else
                      'entfernt' if k['id'] in (page.get('fehlendOk') or []) else 'offen')
-            fehlend.append({'id': k['id'], 'karte': k, 'stand': stand})
+            fehlend.append({'id': k['id'], 'karte': k, 'sprache': c.get('sprache') or 'DE', 'stand': stand})
         moved = {}
         for i, c in enumerate(page['karten']):
             k = plan.chosen(c)
@@ -885,8 +899,51 @@ class Scanner:
                 continue
             other = next((p for p in now if p['id'] != page['id'] and k['id'] in plan.ids_of(p)), None)
             if other:
-                moved[i] = {'seite': other['id'], 'nr': nr.get(other['id']), 'nein': bool(c.get('nichtVerschoben'))}
+                there = next(c2 for c2 in other['karten'] if (plan.chosen(c2) or {}).get('id') == k['id'])
+                moved[i] = {'seite': other['id'], 'nr': nr.get(other['id']), 'nein': bool(c.get('nichtVerschoben')),
+                            'quad': there.get('quad'), 'breite': other.get('breite'), 'hoehe': other.get('hoehe'),
+                            'foto': other.get('foto', 0),
+                            'gespeichert': other['id'] if other['lauf'] != lauf['id'] else other.get('ersetzt')}
         return fehlend, moved
+
+    def take_from_other(self, page_id, i):
+        """PC, Warnung „verschoben?“, Ja: Karte i dieses Fotos steht nicht mehr auf der anderen Seite. Ist das eine
+        gespeicherte Seite, bekommt sie im Scan eine Fassung ohne die Karte (dasselbe Foto, die Karte weggelassen), die
+        sie beim Abschluss ersetzt -> {'seite': geänderte Seite}"""
+        with self.lock:
+            page = self._editable(page_id)
+            lauf = self.ab.laeufe[page['lauf']]
+            binder = self.ab.ordner.get(lauf.get('ordner') or '')
+            moved = self._warnings(lauf, binder, page)[1].get(int(i))
+            if not moved:
+                raise Fehler('Diese Karte steht auf keiner anderen Seite (mehr).')
+            card_id = plan.chosen(page['karten'][int(i)])['id']
+            other = self.ab.seiten[moved['seite']]
+            if other['lauf'] != lauf['id']:
+                other = self._copy_page(lauf, binder, other)
+            elif other['status'] not in ('bereit', 'geprueft', 'fehler'):
+                raise Fehler('Die andere Seite lässt sich gerade nicht ändern.')
+            c = next(c for c in other['karten'] if (plan.chosen(c) or {}).get('id') == card_id)
+            c['weg'] = True
+            other['aenderung'] = other.get('aenderung', 0) + 1
+            self.ab.save_seite(other)
+            return {'seite': other['id']}
+
+    def _copy_page(self, lauf, binder, old):
+        """Fassung einer gespeicherten Seite im Scan, mit ihrem Foto und ihren Karten: ersetzt sie beim Abschluss"""
+        page = {k: copy.deepcopy(old[k]) for k in ('karten', 'breite', 'hoehe', 'schaerfe', 'unscharf', 'foto') if k in old}
+        page.update(id=ablage.new_id('s'), lauf=lauf['id'], ordner=binder['id'], nr=0, status='geprueft',
+                    zeit=ablage.now(), aenderung=0, ersetzt=old['id'], ersetztFest=True, doppelt=None, kopie=old['id'])
+        for kind in [''] + [c['nahFoto'] for c in page['karten'] if c.get('nahFoto')]:
+            try:
+                shutil.copyfile(self.ab.foto(old['id'], kind), self.ab.foto(page['id'], kind))
+            except OSError:
+                pass
+        lauf['seiten'].append(page['id'])
+        self.ab.save_seite(page)
+        self.ab.save_laeufe()
+        self.anfragen[lauf['id']] = [a for a in self.anfragen.get(lauf['id'], []) if a.get('ersetzt') != old['id']]
+        return page
 
     def set_missing_ok(self, page_id, card_id, ok=True):
         """PC: eine fehlende Karte wurde aus dem Ordner genommen („Karte entfernt“), die Warnung ist erledigt"""
@@ -920,6 +977,9 @@ class Scanner:
                     e = {'art': 'geloescht', 'anker': p['ersetzt'], 'foto': p['ersetzt'],
                          'altNr': binder['seiten'].index(p['ersetzt']) + 1 if p['ersetzt'] in binder['seiten'] else None,
                          'karten': len(self.ab.seiten.get(p['ersetzt'], {}).get('karten') or [])}
+                elif p.get('kopie'):
+                    e = {'art': 'kopie', 'anker': p['ersetzt'], 'alt': p['ersetzt'], 'foto': sid, 'status': p['status'],
+                         'karten': len(plan.ids_of(p))}
                 elif sid in items:
                     e = {'art': 'ersetzt' if p.get('ersetzt') else 'neu', 'anker': p.get('ersetzt') or p.get('nach'),
                          'foto': sid, 'status': p['status'], 'karten': len(p.get('karten') or [])}
@@ -950,6 +1010,9 @@ class Scanner:
             lauf = self._edit_lauf(binder)
             nr = binder['seiten'].index(seite) + 1 if seite else 0
             cur = next((p for p in self._run_pages(lauf) if aktion != 'einfuegen' and p.get('ersetzt') == seite), None)
+            if aktion == 'loeschen' and cur and cur.get('kopie'):
+                self.delete_page(cur['id'])
+                cur = None
             if aktion == 'loeschen':
                 if cur and not cur.get('loeschen'):
                     raise Fehler('Für Seite %d gibt es schon ein neues Foto. Verwirf erst das, wenn die Seite weg soll.' % nr)
@@ -962,6 +1025,9 @@ class Scanner:
                     self.ab.save_laeufe()
                     self.anfragen[lauf['id']] = [a for a in self.anfragen.get(lauf['id'], []) if a.get('ersetzt') != seite]
                 return {'lauf': lauf['id']}
+            if cur and cur.get('kopie'):  # neues Foto statt der Fassung ohne verschobene Karte
+                self.delete_page(cur['id'])
+                cur = None
             if cur:
                 if cur.get('loeschen'):
                     raise Fehler('Seite %d ist zum Löschen vorgemerkt. Nimm das erst zurück.' % nr)

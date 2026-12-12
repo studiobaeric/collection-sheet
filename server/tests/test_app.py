@@ -985,7 +985,8 @@ def test_binder_view_retake_insert_and_shifted_cards(setup):
     n2 = shoot_req(s, rec, r, [3, 4, 5])
     d = s.page_detail(n2)
     assert d['ersetzt'] == p2 and [(f['id'], f['stand']) for f in d['fehlend']] == [('sv1-6', 'offen')]
-    assert d['karten'][0]['verschoben'] == {'seite': p1, 'nr': 1, 'nein': False}
+    v = d['karten'][0]['verschoben']
+    assert (v['seite'], v['nr'], v['nein'], v['gespeichert']) == (p1, 1, False, p1)
 
     n1 = shoot_req(s, rec, s.binder_action(oid, 'foto', p1), [1, 10, 2])
     assert 'verschoben' not in s.page_detail(n2)['karten'][0]   # Seite 1 ohne Karte 3: erledigt
@@ -1040,3 +1041,47 @@ def test_binder_missing_card_marked_removed(setup):
     assert s.page_detail(n1)['fehlend'][0]['stand'] == 'entfernt'
     with pytest.raises(app.Fehler, match='neues Foto'):
         s.binder_action(oid, 'loeschen', p1)
+
+
+def test_moved_card_yes_takes_it_off_the_other_page(setup):
+    """#72, Eric 2026-12-12: „Ja, aus Seite 1 entfernen“ ändert die gespeicherte Seite 1 ohne neues Foto"""
+    s, sheet, rec = setup
+    lauf, (p1, p2) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6])
+    oid = s.ab.laeufe[lauf]['ordner']
+    r = s.binder_action(oid, 'foto', p2)
+    n2 = shoot_req(s, rec, r, [3, 4, 5])
+    v = s.page_detail(n2)['karten'][0]['verschoben']
+    assert v['seite'] == p1 and v['gespeichert'] == p1 and v['quad']
+    c1 = s.take_from_other(n2, 0)['seite']
+    copy1 = s.ab.seiten[c1]
+    assert copy1['kopie'] == p1 and copy1['ersetzt'] == p1 and os.path.exists(s.ab.foto(c1))
+    assert [c.get('weg', False) for c in copy1['karten']] == [False, False, True]
+    d = s.page_detail(n2)
+    assert 'verschoben' not in d['karten'][0] and d['karten'][0]['info']['aktion'] == 'vorhanden'
+    assert s.lauf_status(r['lauf'])['seitenListe'][0]['id'] == n2 and len(s.lauf_status(r['lauf'])['seitenListe']) == 1
+    assert [e['art'] for e in s.binder_view(oid)['seiten']] == ['kopie', 'ersetzt']
+    with pytest.raises(app.Fehler, match='keiner anderen Seite'):
+        s.take_from_other(n2, 0)
+    s.accept(n2)
+    closing = s.closing(r['lauf'])
+    assert closing['neu'] == [] and [f['id'] for f in closing['fehlend']] == ['sv1-6']
+    close(s, r['lauf'])
+    run_jobs(s)
+    assert s.ab.ordner[oid]['seiten'] == [c1, n2]
+    assert sheet.count(3, 'B') == 1 and sheet.count(6, '') == 1 and sheet.count(6, 'B') == 0
+
+
+def test_new_photo_replaces_the_changed_copy(setup):
+    s, sheet, rec = setup
+    lauf, (p1, p2) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6])
+    oid = s.ab.laeufe[lauf]['ordner']
+    r = s.binder_action(oid, 'foto', p2)
+    n2 = shoot_req(s, rec, r, [3, 4, 5, 6])
+    c1 = s.take_from_other(n2, 0)['seite']
+    (n1,) = shoot(s, rec, r['lauf'], [1, 2, 9])            # Seite 1 doch am Handy neu fotografiert (ohne Anfrage)
+    assert s.ab.seiten[n1]['ersetzt'] == p1 and s.ab.seiten[c1]['status'] == 'verworfen'
+    assert [e['art'] for e in s.binder_view(oid)['seiten']] == ['ersetzt', 'ersetzt']
+    s.discard(n1)
+    c1 = s.take_from_other(n2, 0)['seite']                 # wieder ohne neues Foto, dann per Ordneransicht neu
+    req = s.binder_action(oid, 'foto', p1)
+    assert s.ab.seiten[c1]['status'] == 'verworfen' and req['ersetzt'] == p1

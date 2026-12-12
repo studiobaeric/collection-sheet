@@ -225,6 +225,7 @@ def pc_handler(scanner, info):
             'ordner': lambda d: s.binder_view(d['ordner']),
             'ordnerAktion': lambda d: s.binder_action(d['ordner'], d['aktion'], d.get('seite') or ''),
             'fehlendOk': lambda d: s.set_missing_ok(d['seite'], d['karte'], d.get('ok', True)),
+            'ausAndererSeite': lambda d: s.take_from_other(d['seite'], d['i']),
             'abschluss': lambda d: s.closing(d['lauf']),
             'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln'), d.get('fehlend')),
             'beenden': lambda d: s.close_simple(d['lauf']),

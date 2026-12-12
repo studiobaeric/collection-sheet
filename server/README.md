@@ -27,7 +27,7 @@ Auf dem Handy wählst du, was du fotografierst:
 
 - **Neuen Ordner scannen:** Name, Ort (wo der Ordner steht) und Fächer pro Seite (4, 9 oder 12).
 - **Ordner aktualisieren:** einzelne Seiten (der PC erkennt an den Karten, welche Seite es ist) oder der ganze Ordner. Beim ganzen Ordner zeigt das Handy am Ende, welche Seiten noch fehlen.
-- **Ordner bearbeiten (am PC, links unter „Ordner“):** alle gespeicherten Seiten mit Foto. „Neu fotografieren“ und „+“ (Seite an dieser Stelle einfügen) schicken das Handy zur Kamera, „Löschen“ merkt eine Seite zum Löschen vor. Beim Prüfen warnt der PC, wenn eine Karte der alten Seite fehlt („Karte entfernt“ oder „Karte auf anderer Seite“) oder eine Karte noch auf einer anderen Seite steht („verschoben?“). Ins Sheet geht alles beim Abschluss.
+- **Ordner bearbeiten (am PC, links unter „Ordner“):** alle gespeicherten Seiten mit Foto. „Neu fotografieren“ und „+“ (Seite an dieser Stelle einfügen) schicken das Handy zur Kamera, „Löschen“ merkt eine Seite zum Löschen vor. Beim Prüfen warnt der PC, wenn eine Karte der alten Seite fehlt („Karte entfernt“ oder „Karte auf anderer Seite“) oder eine Karte noch auf einer anderen Seite steht („verschoben?“: „Ja, aus Seite N entfernen“ ändert die andere Seite ohne neues Foto, „Nein“ macht ein weiteres Exemplar, „Seite N anzeigen“ zeigt beide Fotos nebeneinander). Jede Warnung zeigt das Bild der Karte. Ins Sheet geht alles beim Abschluss.
 - **Karten ohne Ordner scannen:** einzelne Karten, z. B. aus einer Kiste.
 
 Der Schalter **Vorhandene Karten ohne Ordner zuordnen** (an): Hast du eine Karte schon in der Sammlung, aber ohne Ordner, bekommt dieses Exemplar den Ordner, statt dass ein neues dazukommt. Zustand, Sprache und eigener Preis bleiben.
