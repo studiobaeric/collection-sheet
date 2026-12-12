@@ -209,7 +209,7 @@ const STAND = { neu: ['Neues Exemplar', 'Kommt als neues Exemplar dazu.'], zuord
   vorhanden: ['Schon im Ordner', 'Steht schon mit diesem Ordner im Sheet: bleibt, wie es ist.'], weg: ['Weggelassen', 'Wird nicht übernommen.'] };
 
 const S = { z: null, sel: null, page: null, card: 0, view: null, closing: null, showPhone: false, search: null, busy: false,
-  drag: null, saving: false };
+  drag: null, saving: false, quads: {}, opened: 0 };
 
 // ---------------------------------------------------------------- Verbindung zum Kartenscanner
 
@@ -446,8 +446,11 @@ async function closeSimple(id) {
 // ---------------------------------------------------------------- eine Seite prüfen
 
 async function openPage(id, keepCard) {
+  const n = ++S.opened;
   const page = await act(() => api('seite', { seite: id }));
-  if (!page) return;
+  if (!page || n !== S.opened) return;  // inzwischen neu geöffnet: die ältere Antwort zeigt veraltete Rechtecke
+  const mine = S.quads[id] || {};       // gezogene Rechtecke, die der Scanner noch nicht hat, bleiben, wo sie sind
+  for (const i in mine) if (page.karten[i]) page.karten[i].quad = mine[i];
   if (!keepCard || !S.page || S.page.id !== id) S.card = firstUnsure(page);
   S.sel = id;
   S.page = page;
@@ -589,7 +592,8 @@ function renderPage() {
   }
   if (!S.z.verbunden && p.status === 'bereit') notes += '<p class="hint">Ohne Verbindung zum Sheet weiß der Scanner nicht, welche Karten du schon hast: alle zeigen „neu“.</p>';
   const ed = editable(), sel = ed && p.karten[S.card];
-  const polys = p.karten.map((k, i) => '<polygon id="poly' + i + '" class="' + (i === S.card ? 'sel ' : '') + (k.weg ? 'weg ' : '') + (k.unsicher && !k.weg ? 'unsure' : '') +
+  const wait = S.quads[p.id] || {};  // gezogen, wird noch erkannt: gestrichelt
+  const polys = p.karten.map((k, i) => '<polygon id="poly' + i + '" class="' + (i === S.card ? 'sel ' : '') + (k.weg ? 'weg ' : '') + (wait[i] ? 'busy ' : '') + (k.unsicher && !k.weg ? 'unsure' : '') +
     '" points="' + pts(k.quad) + '" onpointerdown="startDrag(event,' + i + ')"/><text x="' + (k.quad[0][0] + 0.01) +
     '" y="' + (k.quad[0][1] + 0.04) + '">' + (i + 1) + '</text>').join('') + '<polygon id="polyNew" class="sel" points="0,0" style="display:none"/>';
   const handles = sel ? sel.quad.map((q, c) => '<div class="hd" id="hd' + c + '" style="left:' + q[0] * 100 + '%;top:' + q[1] * 100 + '%" onpointerdown="startDrag(event,' +
@@ -775,7 +779,7 @@ function photoPoint(ev, id) {
 function startDrag(ev, i, corner) {
   if (ev.button !== 0) return;
   ev.stopPropagation();
-  if (!editable() || S.saving) { if (i != null) pick(i); return; }
+  if (!editable() || (S.saving && i == null)) { if (i != null) pick(i); return; }  // neues Rechteck erst, wenn die anderen gespeichert sind
   ev.preventDefault();
   const k = i == null ? null : S.page.karten[i];
   S.drag = { i: i, corner: corner == null ? null : corner, p0: photoPoint(ev), x: ev.clientX, y: ev.clientY,
@@ -818,14 +822,49 @@ async function endDrag() {
   if (!d) return;
   if (!d.moved) { if (d.i != null) pick(d.i); return; }  // nur geklickt: Karte wählen
   if (area(d.quad) < 0.002) { renderPage(); return; }    // zu klein für eine Karte (so prüft es auch der Scanner)
+  if (d.i == null) {  // neu aufgezogen: der Scanner legt die Karte an
+    S.saving = true;
+    $('polyNew').classList.add('busy');
+    toast('Die Karte im Rechteck wird erkannt …');
+    const res = await act(() => api('umriss', { seite: S.page.id, i: null, quad: d.quad }));
+    if (res) { S.card = res.i; S.search = null; }
+    await openPage(S.page.id, true);
+    S.saving = false;
+    if (res) toast('Karte ' + (res.i + 1) + ' neu erkannt.');
+    saveQuads();  // währenddessen gezogene Ecken
+    return;
+  }
+  // Ecke oder Rechteck verschoben: bleibt sofort dort, die Erkennung läuft dahinter (auch mehrere Änderungen nacheinander)
+  S.page.karten[d.i].quad = d.quad;
+  (S.quads[S.page.id] = S.quads[S.page.id] || {})[d.i] = d.quad;
+  renderPage();
+  saveQuads();
+}
+
+function pendingQuads(id) { return Object.keys(S.quads[id] || {}).length > 0; }
+
+/** Gezogene Rechtecke nacheinander an den Scanner (je Karte das zuletzt gezogene), danach die Seite neu laden */
+async function saveQuads() {
+  if (S.saving) return;  // läuft schon oder ein anderes Speichern: holt die neuen Rechtecke danach nach
   S.saving = true;
-  $(d.i == null ? 'polyNew' : 'poly' + d.i).classList.add('busy');
-  toast('Die Karte im Rechteck wird erkannt …');
-  const res = await act(() => api('umriss', { seite: S.page.id, i: d.i, quad: d.quad }));
-  if (res) { S.card = res.i; S.search = null; }
-  await openPage(S.page.id, true);
-  S.saving = false;  // erst jetzt: bis hier zeigt die Seite noch die alten Rechtecke
-  if (res) toast('Karte ' + (res.i + 1) + ' neu erkannt.');
+  const done = new Set();
+  let last = null;
+  for (;;) {
+    const id = Object.keys(S.quads).find(pendingQuads);
+    if (!id) break;
+    const i = Object.keys(S.quads[id])[0], q = S.quads[id][i];
+    if (!done.size) toast('Die Karte im Rechteck wird erkannt …');
+    const res = await act(() => api('umriss', { seite: id, i: Number(i), quad: q }));
+    if (!res) { delete S.quads[id]; continue; }    // Fehler (steht im Hinweis): die Seite zeigt wieder, was der Scanner hat
+    if (S.quads[id][i] === q) delete S.quads[id][i];  // sonst inzwischen noch einmal gezogen: geht in der nächsten Runde
+    last = Number(i);
+    done.add(id + ' ' + i);
+    if (S.page && S.page.id === id && last === S.card) S.search = null;
+  }
+  if (S.page && S.view === 'seite') await openPage(S.page.id, true);
+  S.saving = false;
+  if (done.size) toast(done.size === 1 ? 'Karte ' + (last + 1) + ' neu erkannt.' : done.size + ' Karten neu erkannt.');
+  if (Object.keys(S.quads).some(pendingQuads)) saveQuads();  // während des Neuladens gezogen
 }
 
 function dragCard(ev, i) {
@@ -860,6 +899,7 @@ async function dropCard(ev, c) {
 async function deleteQuad() {
   const p = S.page, i = S.card;
   if (!editable() || !p.karten[i]) return;
+  if (S.saving || pendingQuads(p.id)) { toast('Einen Moment: Die gezogenen Rechtecke werden noch erkannt.'); return; }  // sonst verrutschen die Nummern
   if (!await act(() => api('karteLoeschen', { seite: p.id, i: i }))) return;
   toast('Rechteck ' + (i + 1) + ' gelöscht.');
   S.card = Math.max(0, Math.min(i, p.karten.length - 2));
@@ -928,6 +968,7 @@ async function nahSave() {
   await openPage(p.id, true);
   S.saving = false;
   if (res) toast('Karte ' + (n.i + 1) + ' neu erkannt.');
+  saveQuads();
 }
 
 // ---------------------------------------------------------------- Suche (derselbe Ablauf wie im Sheet, #43)

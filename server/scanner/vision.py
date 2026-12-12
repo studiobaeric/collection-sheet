@@ -41,12 +41,72 @@ def _inside(pt, quad):
     return cv2.pointPolygonTest(quad.reshape(-1, 1, 2), (float(pt[0]), float(pt[1])), False) >= 0
 
 
+def _tall(quad):
+    """Hochkant? (linke und rechte Seite länger als obere und untere)"""
+    n = [np.linalg.norm(quad[i] - quad[(i + 1) % 4]) for i in range(4)]
+    return n[1] + n[3] > n[0] + n[2]
+
+
+def _skew(quad):
+    """Größte Abweichung eines Eckwinkels von 90 Grad"""
+    out = 0
+    for i in range(4):
+        a, b = quad[i - 1] - quad[i], quad[(i + 1) % 4] - quad[i]
+        cos = a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-9)
+        out = max(out, abs(90 - np.degrees(np.arccos(np.clip(cos, -1, 1)))))
+    return out
+
+
+def _ransac(c, short):
+    """Ecken aus den vier längsten geraden Stücken des Umrisses statt aus seiner Hülle: ein anhängender Streifen (Rand des
+    Toploaders, Spiegelung) oder eine fehlende Ecke zieht so keine Seite schräg. None, wenn keine vier Seiten da sind.
+    c: Umriss mit allen Punkten (CHAIN_APPROX_NONE), short: kurze Seite der Form"""
+    pts = c.reshape(-1, 2).astype(np.float32)
+    rng = np.random.default_rng(0)  # fester Startwert: gleiches Foto, gleiche Ecken
+    lines = []
+    for _ in range(6):
+        if len(pts) < 20:
+            break
+        i, j = rng.integers(0, len(pts), (2, 200))
+        d = pts[j] - pts[i]
+        n = np.linalg.norm(d, axis=1)
+        ok = n > 0.3 * short
+        if not ok.any():
+            break
+        a, d, n = pts[i[ok]], d[ok], n[ok]
+        few = pts[::4]  # zum Zählen reicht jeder vierte Punkt
+        count = (np.abs(d[:, :1] * (few[None, :, 1] - a[:, 1:]) - d[:, 1:] * (few[None, :, 0] - a[:, :1])) < 2.0 * n[:, None]).sum(1)
+        b = count.argmax()
+        inl = np.abs(d[b, 0] * (pts[:, 1] - a[b, 1]) - d[b, 1] * (pts[:, 0] - a[b, 0])) < 2.0 * n[b]
+        vx, vy, x0, y0 = cv2.fitLine(pts[inl], cv2.DIST_HUBER, 0, 0.01, 0.01).ravel()
+        lines.append((np.array([x0, y0]), np.array([vx, vy]), int(inl.sum())))
+        pts = pts[~inl]
+    center = c.reshape(-1, 2).mean(0)
+    sides = {}
+    for p, u, k in lines:
+        horiz = abs(u[0]) > abs(u[1])
+        key = (horiz, bool(p[1] < center[1]) if horiz else bool(p[0] < center[0]))
+        if k >= 0.4 * short and (key not in sides or sides[key][2] < k):
+            sides[key] = (p, u, k)
+    if len(sides) < 4:
+        return None
+    order = [sides[(True, True)], sides[(False, False)], sides[(True, False)], sides[(False, True)]]  # oben, rechts, unten, links
+    quad = []
+    for i in range(4):
+        (p, u, _), (q, v, _) = order[i - 1], order[i]
+        m = np.array([u, -v]).T
+        if abs(np.linalg.det(m)) < 0.3:  # Nachbarseiten fast parallel
+            return None
+        quad.append(p + np.linalg.solve(m, q - p)[0] * u)
+    return _order(quad)
+
+
 def _shapes(mask):
-    """Kartenförmige Umrisse in einer Schwarz-Weiß-Maske -> [{'area', 'center', 'quad', 'edge', 'strict'}]
+    """Kartenförmige Umrisse in einer Schwarz-Weiß-Maske -> [{'area', 'center', 'quad', 'edge', 'strict', 'skew', 'tall'}]
     strict: gerade von oben fotografiert (Seitenverhältnis nahe 1,4, nicht am Bildrand)"""
     h, w = mask.shape
     found = []
-    for c in cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)[0]:
+    for c in cv2.findContours(mask, cv2.RETR_LIST, cv2.CHAIN_APPROX_NONE)[0]:
         hull = cv2.convexHull(c)
         area = cv2.contourArea(hull)
         if area < 0.02 * h * w:  # eine Karte auf einer Ordnerseite mit 9 Karten hat etwa 5 bis 8 %
@@ -60,10 +120,14 @@ def _shapes(mask):
         if not 1.1 <= ratio <= 1.9 or fill < 0.8:
             continue
         approx = cv2.approxPolyDP(hull, 0.03 * cv2.arcLength(hull, True), True)
-        quad = approx if len(approx) == 4 else cv2.boxPoints(cv2.minAreaRect(hull))
+        quad = _order(approx if len(approx) == 4 else cv2.boxPoints(cv2.minAreaRect(hull)))
+        # Ecken der Hülle schief (Toploader-Rand oder Spiegelung hängt an der Karte, eine Ecke fehlt): aus den Kanten neu
+        r = _ransac(c, min(rw, rh)) if _skew(quad) > 3 else None
+        if r is not None and 0.75 < cv2.contourArea(r) / area < 1.1:
+            quad = r
         x, y, bw, bh = cv2.boundingRect(hull)
         edge = x < 2 or y < 2 or x + bw > w - 2 or y + bh > h - 2
-        found.append({'area': area, 'center': (cx, cy), 'quad': _order(quad), 'edge': edge,
+        found.append({'area': area, 'center': (cx, cy), 'quad': quad, 'edge': edge, 'skew': _skew(quad), 'tall': _tall(quad),
                       'strict': 1.2 <= ratio <= 1.6 and fill >= 0.85 and not edge})
     return found
 
@@ -97,6 +161,39 @@ def _on_dark(gray, quad):
     return band(1.08, 1.0) < 0.5 * band(1.0, 0.94)
 
 
+def _pick(found):
+    """Aus allen kartenförmigen Umrissen die Karten wählen"""
+    # Behälter weg (z. B. die ganze Ordnerseite oder zwei Karten, die im Bild zusammenhängen): enthält 2 oder mehr andere,
+    # die nicht ineinander liegen. Rand, Motivrahmen und Hülle einer Karte liegen ineinander und zählen als einer.
+    # Nur Formen in der Lage der meisten (hochkant) zählen: Motiv- und Attackenkasten liegen quer und machen sonst aus
+    # einer Karte einen Behälter (Nahaufnahme: Celebi wurde in zwei Kästen zerlegt).
+    tall = sum(f['tall'] for f in found) * 2 >= len(found)
+
+    def inner(f):
+        return [g for g in found if g is not f and g['area'] < f['area'] and _inside(g['center'], f['quad'])
+                and g['tall'] == tall]
+
+    def tops(f):
+        kids = inner(f)
+        return sum(1 for g in kids if not any(d['area'] > g['area'] and _inside(g['center'], d['quad']) for d in kids))
+    found = [f for f in found if tops(f) < 2]
+    # Schräge, gewölbte und angeschnittene Karten nur dort, wo keine gerade liegt: sonst gewinnt eine Karte samt Spiegelung
+    # daneben oder ein Stück Tisch mit Karte gegen die Karte selbst. Viel kleinere gerade Formen darin (Motivrahmen) zählen nicht.
+    strict = [f for f in found if f['strict']]
+    big = 1.6 * max([f['area'] for f in strict], default=np.inf)
+    found = strict + [f for f in found if not f['strict'] and f['area'] <= big and not any(
+        g['area'] > 0.5 * f['area'] and (_inside(f['center'], g['quad']) or _inside(g['center'], f['quad'])) for g in strict)]
+    # Verschachtelte (Motivrahmen in der Karte, doppelte Kanten): die größte bleibt
+    keep = []
+    for f in sorted(found, key=lambda f: -f['area']):
+        hit = [i for i, k in enumerate(keep) if _inside(f['center'], k['quad'])]
+        if not hit:
+            keep.append(f)
+        elif len(hit) == 1 and keep[hit[0]]['skew'] > 8 >= f['skew'] and f['area'] >= 0.6 * keep[hit[0]]['area']:
+            keep[hit[0]] = f  # schiefe Form (Karte samt Hüllenrand) gegen eine gerade, kaum kleinere darin tauschen
+    return keep
+
+
 def find_cards(img):
     """Ecken aller Karten im Foto (in Lesereihenfolge) -> [np.array 4x2 float32]; leer, wenn keine gefunden"""
     h, w = img.shape[:2]
@@ -112,31 +209,17 @@ def find_cards(img):
     k5 = np.ones((5, 5), np.uint8)
     found = _shapes(cv2.morphologyEx(otsu, cv2.MORPH_OPEN, k5)) + _shapes(cv2.morphologyEx(local, cv2.MORPH_OPEN, k5))
     found = [f for f in found if _card_like(img, f['quad'] / scale, f['edge'])]
+    keep = _pick(found)
     if not any(_on_dark(gray, f['quad']) for f in found):
         # heller Grund (weißer Tisch, helle Seite): Kanten je Farbkanal, ein gelber Rand auf Hellgrau zeigt sich im Blaukanal
         edges = np.max([cv2.Canny(blur[:, :, k], 30, 100) for k in range(3)], axis=0)
-        found = [f for f in _shapes(cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2))
-                 if _card_like(img, f['quad'] / scale, f['edge'])]
-    # Behälter weg (z. B. die ganze Ordnerseite oder zwei Karten, die im Bild zusammenhängen): enthält 2 oder mehr andere,
-    # die nicht ineinander liegen. Rand, Motivrahmen und Hülle einer Karte liegen ineinander und zählen als einer.
-    def inner(f):
-        return [g for g in found if g is not f and g['area'] < f['area'] and _inside(g['center'], f['quad'])]
-
-    def tops(f):
-        kids = inner(f)
-        return sum(1 for g in kids if not any(d['area'] > g['area'] and _inside(g['center'], d['quad']) for d in kids))
-    found = [f for f in found if tops(f) < 2]
-    # Schräge, gewölbte und angeschnittene Karten nur dort, wo keine gerade liegt: sonst gewinnt eine Karte samt Spiegelung
-    # daneben oder ein Stück Tisch mit Karte gegen die Karte selbst. Viel kleinere gerade Formen darin (Motivrahmen) zählen nicht.
-    strict = [f for f in found if f['strict']]
-    big = 1.6 * max([f['area'] for f in strict], default=np.inf)
-    found = strict + [f for f in found if not f['strict'] and f['area'] <= big and not any(
-        g['area'] > 0.5 * f['area'] and (_inside(f['center'], g['quad']) or _inside(g['center'], f['quad'])) for g in strict)]
-    # Verschachtelte (Motivrahmen in der Karte, doppelte Kanten): die größte bleibt
-    keep = []
-    for f in sorted(found, key=lambda f: -f['area']):
-        if not any(_inside(f['center'], k['quad']) for k in keep):
-            keep.append(f)
+        light = _pick([f for f in _shapes(cv2.dilate(edges, np.ones((3, 3), np.uint8), iterations=2))
+                       if _card_like(img, f['quad'] / scale, f['edge'])])
+        # Karten in Toploadern auf dunkler Seite: der helle Toploader-Rand sieht wie heller Grund aus, dort fanden die Kanten
+        # die ganze Seite als eine Karte oder nur Motiv- und Attackenkästen. Darum gewinnt der Weg mit mehr Karten, bei
+        # gleich vielen der mit den größeren (auf hellem Grund fand der Schwellwert nur das helle Innere der Karten).
+        if (len(light), sum(f['area'] for f in light)) > (len(keep), sum(f['area'] for f in keep)):
+            keep = light
     keep = keep[:MAX_CARDS]
     if not keep:
         return []
