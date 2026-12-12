@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.3.4
+ *  Pokémon-Sammlung · Version 1.3.5
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -34,7 +34,7 @@
 const API = 'https://api.tcgdex.net/v2/';
 
 // Version dieses Codes (Releases auf GitHub, siehe Update.gs). Vorabversionen z. B. '1.1.0-beta.1'.
-const TOOL_VERSION = '1.3.4';
+const TOOL_VERSION = '1.3.5';
 
 const SHEETS = {
   dash: 'Dashboard',
@@ -2770,7 +2770,7 @@ function planDex_(st, look, card) {
   let id = '', ids = null;
   if (card && card.id) {
     id = String(card.id);
-    const got = dexIdsOf_(card);
+    const got = dexIdsOf_(card, dexFormCtx_(look));
     const known = look.dexIds[id];
     if (!known || known.join(' ') !== got.join(' ')) ids = got;
   }
@@ -4296,6 +4296,7 @@ function scannerCards_(ops) {
     s.setName = String((card.set || {}).name || s.setId);
     s.cm = cm;
     s.dexIds = dexIdsOf_(card);
+    s.types = card.types; // für die Rasse am Kartentyp (#92), unter der Sperre mit den Formen
     out[id] = s;
     need[s.setId] = { lang: lang, brief: card.set };
   });
@@ -4347,7 +4348,7 @@ function scannerApply_(st, ops, cards, look) {
   // Pokédex-Nummern der neuen Karten: wie beim Hinzufügen gleich eintragen (planDex_ nimmt nur eine Karte)
   const dex = {};
   Object.keys(cards).forEach(function (id) {
-    const got = cards[id].dexIds, known = look.dexIds[id];
+    const got = dexTypeTokens_(cards[id].dexIds, cards[id], dexFormCtx_(look)), known = look.dexIds[id];
     if (!known || known.join(' ') !== got.join(' ')) { dex[id] = got; look.dexIds[id] = got; }
   });
   saveStore_(st, look);
@@ -5213,6 +5214,8 @@ function continuePriceRun() {
   // Preise erst im Speicher sammeln und nur vor einer Pause und am Ende schreiben, nicht nach jedem Paket (#36 A2).
   // PRICE_RUN rückt nur beim Schreiben vor: Bricht der Lauf dazwischen ab, holt die Fortsetzung diese Karten noch einmal.
   const cmAll = {}, dexAll = {};
+  let fx = null; // Formen für die Rasse am Kartentyp (#92)
+  try { fx = dexFormCtx_(); } catch (e) { /* ohne Formen: nur Nummern */ }
   const save = function (last) {
     writePrices_(cmAll, last, dexAll);
     props.setProperty('PRICE_RUN', JSON.stringify(state));
@@ -5229,7 +5232,7 @@ function continuePriceRun() {
     const needEn = [];
     batch.forEach(function (t, i) {
       if (!res[i].ok) { state.failed++; return; }
-      dexAll[t.id] = dexIdsOf_(res[i].data);
+      dexAll[t.id] = dexIdsOf_(res[i].data, fx);
       const cm = cardmarket_(res[i].data);
       if (cm) cmAll[t.key] = cm;
       else if (t.lang === 'de') needEn.push(t);
@@ -5795,14 +5798,45 @@ function dexNameIdx_() {
   return idx;
 }
 
-/** Pokédex-Nummern einer tcgdex-Karte (Feld dexId: Liste, selten eine Zahl). */
-function dexIdsOf_(card) {
+/**
+ * Pokédex-Nummern einer tcgdex-Karte (Feld dexId: Liste, selten eine Zahl). fx (dexFormCtx_, optional): eine Form, die
+ * nur der Kartentyp verrät, gleich als Kennung (dexTypeTokens_, #92).
+ */
+function dexIdsOf_(card, fx) {
   const d = card ? card.dexId : null;
   const list = Array.isArray(d) ? d : (d == null || d === '' ? [] : [d]);
   const out = [];
   list.forEach(function (x) {
     const n = Math.floor(Number(x));
     if (n > 0 && out.indexOf(n) < 0) out.push(n);
+  });
+  return fx ? dexTypeTokens_(out, card, fx) : out;
+}
+
+/**
+ * Formen, die nur der Kartentyp verrät (#92): Nennt der Name eine Regionalform und passt der Typ der Karte zu einer
+ * Form in DEX_FORM_TYPES, deren Kennung statt der Nummer (Paldea-Tauros vom Typ Feuer -> '128_3', Flammenvariante).
+ * Sonst bleibt die Nummer, der Name ergibt dann die erste Form. card: {name, types}; fx: dexFormCtx_()
+ */
+function dexTypeTokens_(nums, card, fx) {
+  const types = (card && Array.isArray(card.types) ? card.types : []).map(function (t) { return String(t).toLowerCase(); });
+  return nums.map(function (nr) {
+    const sp = fx.ix.byNr[nr];
+    if (!sp || !types.length) return nr;
+    const tok = dexFormOfName_(card.name, nr, fx.ix);
+    if (!tok || fx.ix.byToken[tok].grp !== 'regional') return nr;
+    for (let i = 0; i < types.length; i++) if (sp.byType[types[i]]) return sp.byType[types[i]];
+    return nr;
+  });
+}
+
+/** Gemerkte Nummern aus Pokédex-Nummern B: '25 644' -> [25, 644]; eine Kennung mit Form bleibt Text ('128_3', #92) */
+function dexIdList_(s) {
+  const out = [];
+  String(s == null ? '' : s).split(/[^0-9_]+/).forEach(function (x) {
+    const n = dexTokenNr_(x);
+    if (!(n > 0) || out.some(function (y) { return dexTokenNr_(y) === n; })) return;
+    out.push(/^\d+_\d+$/.test(x) ? x : n);
   });
   return out;
 }
@@ -5864,7 +5898,7 @@ function loadDexSheet_(withManual) {
   try { vals = sh.getRange(2, 1, last - 1, withManual ? 7 : 2).getValues(); } catch (e) { vals = sh.getRange(2, 1, last - 1, 2).getValues(); }
   vals.forEach(function (r) {
     const id = String(r[0] == null ? '' : r[0]).trim();
-    if (id) out.ids[id] = parseDexText_(r[1]);
+    if (id) out.ids[id] = dexIdList_(r[1]);
     const k = r.length > 5 ? String(r[5] == null ? '' : r[5]) : '';
     if (k && !(k in out.manual)) out.manual[k] = String(r[6] == null ? '' : r[6]).split(/\s+/).filter(Boolean);
   });
@@ -5977,7 +6011,7 @@ function syncDexMap_(rows) {
 function dexOfRow_(r, cache) {
   if (!r || !isPokemonCategory_(r[COL.category])) return [];
   const id = String(r[COL.id] || '');
-  if (id && cache[id] && cache[id].length) return cache[id].slice();
+  if (id && cache[id] && cache[id].length) return cache[id].map(dexTokenNr_); // gemerkt, auch als Kennung '128_3'
   const n = dexFromName_(r[COL.name]);
   return n.length ? n : dexFromName_(r[COL.nameEn]);
 }
@@ -6283,6 +6317,10 @@ const DEX_FORMS_DAYS = 7;
 const DEX_REGIONS = { alola: ['Alola', 'Alolan'], galar: ['Galar', 'Galarian'], hisui: ['Hisui', 'Hisuian'], paldea: ['Paldea', 'Paldean'] };
 // deutsche Namen, die PokeAPI nicht hat (#89: sonst „Paldea-Tauros (Paldean Form (Combat Breed))“)
 const DEX_FORM_DE = { 'combat-breed': 'Gefechtsvariante', 'blaze-breed': 'Flammenvariante', 'aqua-breed': 'Flutenvariante' };
+// Formen, die nur der Kartentyp von tcgdex verrät (#92): PokeAPI-Kennung -> Typen (deutsch und englisch). Ohne Treffer
+// gilt die erste Form der Region (Gefechtsvariante).
+// shortcut: nur Paldea-Tauros; bringt PokeAPI eine weitere Art mit mehreren Formen einer Region, hier ergänzen
+const DEX_FORM_TYPES = { 'tauros-paldea-blaze-breed': ['Feuer', 'Fire'], 'tauros-paldea-aqua-breed': ['Wasser', 'Water'] };
 
 /** CSV-Text -> Zeilen (Felder in Anführungszeichen dürfen Kommas und "" enthalten). */
 function csvRows_(text) {
@@ -6502,7 +6540,7 @@ function dexFormIndex_(rows) {
   const dn = dexNames_();
   rows.forEach(function (r) {
     byToken[r.token] = r;
-    const sp = byNr[r.nr] || (byNr[r.nr] = { keys: {}, gmax: [], forms: [], megas: 0 });
+    const sp = byNr[r.nr] || (byNr[r.nr] = { keys: {}, gmax: [], forms: [], megas: 0, byType: {} });
     sp.forms.push(r);
     if (r.grp === 'mega' && !/-primal$/.test(r.key)) sp.megas++;
   });
@@ -6537,6 +6575,7 @@ function dexFormIndex_(rows) {
       .sort(function (a, b) { return Number(a.form) - Number(b.form); }).forEach(function (r) {
         const m = /(alola|galar|hisui|paldea)/.exec(r.key);
         if (!m) return;
+        (DEX_FORM_TYPES[r.key] || []).forEach(function (t) { sp.byType[t.toLowerCase()] = r.token; });
         [DEX_REGIONS[m[1]][0] + de, DEX_REGIONS[m[1]][1] + en].forEach(function (k) {
           k = dexSquash_(k);
           if (k && !reg[k]) { reg[k] = true; sp.keys[k] = r.token; }
@@ -6599,11 +6638,13 @@ function dexTokensOfRow_(r, cache, fx) {
   const nums = dexOfRow_(r, cache);
   if (!fx || !nums.length) return nums.map(String);
   const man = fx.manual[dexKey_(groupKey_(r))] || [];
+  const got = (cache[String(r[COL.id] || '')] || []).map(String); // Kennung vom Kartentyp, z. B. '128_3' (#92)
   return nums.map(function (nr) {
     const m = man.filter(function (t) { return dexTokenNr_(t) === nr; })[0];
     if (m != null && (m === String(nr) || fx.ix.byToken[m])) return m;
     if (!fx.ix.byNr[nr]) return String(nr);
-    return dexFormOfName_(r[COL.name], nr, fx.ix) || dexFormOfName_(r[COL.nameEn], nr, fx.ix) || String(nr);
+    const t = got.filter(function (x) { return dexTokenNr_(x) === nr && fx.ix.byToken[x]; })[0];
+    return t || dexFormOfName_(r[COL.name], nr, fx.ix) || dexFormOfName_(r[COL.nameEn], nr, fx.ix) || String(nr);
   });
 }
 
