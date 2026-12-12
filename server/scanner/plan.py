@@ -143,3 +143,25 @@ def missing_ops(missing, choice, single=None):
     single = single or {}
     return [{'op': 'entfernen' if single.get(str(n), choice) == 'entfernen' else 'ohneOrdner', 'eid': eid}
             for n, eid in enumerate(missing)]
+
+
+def order(stored, pages):
+    """Neue Reihenfolge der Seiten eines Ordners nach einer Aktualisierung (#72).
+    stored: gespeicherte Seiten-IDs; pages: neue Fotos und Änderungen in Fotoreihenfolge, je {'id', 'ersetzt',
+    'nach', 'loeschen'}. ersetzt: tritt an die Stelle dieser Seite (mit loeschen: sie fällt weg); nach: eingefügt hinter
+    diese gespeicherte Seite ('' am Anfang), ohne nach: hinten dran. Gelöschte bleiben in der Liste, die Aufrufer
+    lassen sie weg (die Ordneransicht zeigt sie durchgestrichen)."""
+    repl = {p['ersetzt']: p['id'] for p in pages if p.get('ersetzt')}
+    out = [repl.get(s, s) for s in stored]
+    last = {}  # mehrere Seiten hinter derselben Stelle: in Fotoreihenfolge
+    for p in pages:
+        if p.get('ersetzt') in repl:
+            continue
+        a = p.get('nach')
+        if a is None:
+            out.append(p['id'])
+            continue
+        at = last.get(a, repl.get(a, a) if a else None)
+        out.insert(out.index(at) + 1 if at in out else (0 if a == '' else len(out)), p['id'])
+        last[a] = p['id']
+    return out

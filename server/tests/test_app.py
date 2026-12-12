@@ -955,3 +955,88 @@ def test_pc_page_only_for_this_pc(served):
     assert json.loads(data) == {'ok': True, 'i': 1} and s.page_detail(p)['karten'][1]['gewaehlt']['id'] == 'sv1-3'
     status, data = pc(srv, 'GET', '/google?state=fremd&code=x&picked_file_ids=y')
     assert status == 200 and 'abgelaufen' in data.decode('utf-8')                 # ohne gestartete Anmeldung
+
+
+def test_order_replaces_inserts_and_keeps_photo_order():
+    pages = [{'id': 'n2', 'ersetzt': 's2'}, {'id': 'x', 'nach': 's1'}, {'id': 'y', 'nach': 's1'},
+             {'id': 'a', 'nach': ''}, {'id': 'z'}, {'id': 'd', 'ersetzt': 's3', 'loeschen': True}, {'id': 'w', 'nach': 's2'}]
+    assert plan.order(['s1', 's2', 's3'], pages) == ['a', 's1', 'x', 'y', 'n2', 'w', 'd', 'z']
+
+
+def shoot_req(s, rec, req, ids):
+    """Foto für eine Anfrage aus der Ordneransicht (wie das Handy: ohne seite, mit anfrage)"""
+    rec.pages.append(list(ids))
+    page = s.photo(req['lauf'], JPEG, '', None, req['id'])['seite']
+    run_jobs(s)
+    return page
+
+
+def test_binder_view_retake_insert_and_shifted_cards(setup):
+    """#72: Karte 10 in die Mitte von Seite 1 gesteckt, alles rutscht ein Fach weiter, Karte 9 landet auf einer neuen
+    Seite. Die Warnungen führen durch, am Ende kommt nur Karte 10 neu ins Sheet."""
+    s, sheet, rec = setup
+    lauf, (p1, p2, p3) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6], [7, 8, 9])
+    oid = s.ab.laeufe[lauf]['ordner']
+    assert [e['art'] for e in s.binder_view(oid)['seiten']] == ['gespeichert'] * 3
+
+    r = s.binder_action(oid, 'foto', p2)                      # erst Seite 2: Karte 3 steht noch auf Seite 1
+    assert r['ersetzt'] == p2 and s.binder_view(oid)['seiten'][1]['wartet']
+    up = r['lauf']
+    n2 = shoot_req(s, rec, r, [3, 4, 5])
+    d = s.page_detail(n2)
+    assert d['ersetzt'] == p2 and [(f['id'], f['stand']) for f in d['fehlend']] == [('sv1-6', 'offen')]
+    assert d['karten'][0]['verschoben'] == {'seite': p1, 'nr': 1, 'nein': False}
+
+    n1 = shoot_req(s, rec, s.binder_action(oid, 'foto', p1), [1, 10, 2])
+    assert 'verschoben' not in s.page_detail(n2)['karten'][0]   # Seite 1 ohne Karte 3: erledigt
+    assert [(f['id'], f['stand']) for f in s.page_detail(n1)['fehlend']] == [('sv1-3', 'gefunden')]
+
+    n3 = shoot_req(s, rec, s.binder_action(oid, 'foto', p3), [6, 7, 8])
+    assert s.page_detail(n2)['fehlend'][0]['stand'] == 'gefunden'
+    assert [(f['id'], f['stand']) for f in s.page_detail(n3)['fehlend']] == [('sv1-9', 'offen')]
+    r = s.binder_action(oid, 'einfuegen', p3)                  # „Karte auf anderer Seite“ -> „Neue Seite“
+    assert [e['art'] for e in s.binder_view(oid)['seiten']] == ['ersetzt', 'ersetzt', 'ersetzt', 'wartet']
+    n4 = shoot_req(s, rec, r, [9])
+    assert s.page_detail(n3)['fehlend'][0]['stand'] == 'gefunden'
+
+    for p in (n1, n2, n3, n4):
+        s.accept(p)
+    closing = s.closing(up)
+    assert [c['karte']['id'] for c in closing['neu']] == ['sv1-10'] and closing['fehlend'] == []
+    close(s, up)
+    run_jobs(s)
+    assert s.ab.ordner[oid]['seiten'] == [n1, n2, n3, n4]
+    assert sheet.count(10, 'B') == 1 and all(sheet.count(i, 'B') == 1 for i in range(1, 10))
+
+
+def test_binder_delete_page_insert_at_start_and_moved_card_no(setup):
+    s, sheet, rec = setup
+    lauf, (p1, p2) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6])
+    oid = s.ab.laeufe[lauf]['ordner']
+    r = s.binder_action(oid, 'loeschen', p2)
+    up = r['lauf']
+    assert [e['art'] for e in s.binder_view(oid)['seiten']] == ['gespeichert', 'geloescht']
+    with pytest.raises(app.Fehler, match='Löschen vorgemerkt'):
+        s.binder_action(oid, 'foto', p2)
+    assert s.lauf_status(up)['seitenListe'] == []              # das Handy sieht keine Löschung als Foto
+    n0 = shoot_req(s, rec, s.binder_action(oid, 'einfuegen', ''), [1, 7])   # zweite Karte 1 und neue Karte 7
+    assert s.page_detail(n0)['karten'][0]['verschoben']['seite'] == p1
+    s.change_card(n0, 0, {'nichtVerschoben': True})
+    assert s.page_detail(n0)['karten'][0]['verschoben']['nein'] is True
+    s.accept(n0)
+    assert [f['id'] for f in s.closing(up)['fehlend']] == ['sv1-4', 'sv1-5', 'sv1-6']
+    close(s, up)
+    run_jobs(s)
+    assert s.ab.ordner[oid]['seiten'] == [n0, p1]
+    assert sheet.count(1, 'B') == 2 and sheet.count(7, 'B') == 1 and sheet.count(4, '') == 1
+
+
+def test_binder_missing_card_marked_removed(setup):
+    s, sheet, rec = setup
+    lauf, (p1,) = new_binder(s, rec, 'B', [1, 2, 3])
+    oid = s.ab.laeufe[lauf]['ordner']
+    n1 = shoot_req(s, rec, s.binder_action(oid, 'foto', p1), [1, 2])
+    s.set_missing_ok(n1, 'sv1-3')
+    assert s.page_detail(n1)['fehlend'][0]['stand'] == 'entfernt'
+    with pytest.raises(app.Fehler, match='neues Foto'):
+        s.binder_action(oid, 'loeschen', p1)

@@ -298,7 +298,7 @@ class Scanner:
             nr_of = {sid: i + 1 for i, sid in enumerate(stored)}
             out = []
             for p in pages:
-                if p['status'] == 'verworfen':
+                if not self._counts(p):
                     continue
                 out.append({'id': p['id'], 'status': p['status'], 'karten': len(p.get('karten') or []),
                             'nr': p['nr'], 'ersetzt': p.get('ersetzt'), 'ersetztNr': nr_of.get(p.get('ersetzt')),
@@ -351,6 +351,7 @@ class Scanner:
             if seite and nah is not None and anfrage not in [a['id'] for a in self.anfragen.get(lauf_id, [])]:
                 # die Anfrage gilt nicht mehr (z. B. am PC eine Karte gelöscht): sonst landet das Foto bei einer anderen Karte
                 raise Fehler('Diese Nahaufnahme braucht der PC nicht mehr.')
+            req = next((a for a in self.anfragen.get(lauf_id, []) if a['id'] == anfrage), {})
             if anfrage:
                 self.anfragen[lauf_id] = [a for a in self.anfragen.get(lauf_id, []) if a['id'] != anfrage]
             if seite and nah is not None:
@@ -378,10 +379,14 @@ class Scanner:
                 except OSError:
                     pass
             else:
-                nr = 1 + sum(1 for s in lauf['seiten'] if self.ab.seiten.get(s, {}).get('status') != 'verworfen')
+                nr = 1 + sum(1 for s in lauf['seiten'] if self._counts(self.ab.seiten.get(s, {})))
                 page = {'id': ablage.new_id('s'), 'lauf': lauf_id, 'ordner': lauf.get('ordner'), 'nr': nr,
                         'status': 'erkennt', 'karten': [], 'zeit': ablage.now(), 'aenderung': 0, 'ersetzt': None,
                         'ersetztFest': False, 'doppelt': None}
+                if 'ersetzt' in req or 'nach' in req:  # aus der Ordneransicht (#72): Platz steht fest
+                    page.update(ersetzt=req.get('ersetzt'), ersetztFest=True)
+                    if 'nach' in req:
+                        page['nach'] = req['nach']
                 lauf['seiten'].append(page['id'])
                 self.ab.save_laeufe()
             with open(self.ab.foto(page['id'], 'roh'), 'wb') as f:
@@ -427,11 +432,16 @@ class Scanner:
         n = 0
         for sid in lauf['seiten'] if lauf else []:
             p = self.ab.seiten.get(sid)
-            if p and p['status'] != 'verworfen':
+            if p and self._counts(p):
                 n += 1
                 if p['nr'] != n:
                     p['nr'] = n
                     self.ab.save_seite(p)
+
+    @staticmethod
+    def _counts(p):
+        """zählt bei der Nummer der Fotos eines Laufs mit (nicht verworfen, keine Löschung einer gespeicherten Seite)"""
+        return bool(p) and p.get('status') != 'verworfen' and not p.get('loeschen')
 
     def set_replaces(self, page_id, ersetzt):
         """Handy: welche gespeicherte Seite das Foto ersetzt (None: neue Seite)"""
@@ -548,15 +558,18 @@ class Scanner:
                 laeufe.append(dict(self._lauf_brief(lauf), status=lauf['status'], fertig=lauf['fertig'],
                                    fehler=lauf.get('fehler', ''), zuordnen=lauf['zuordnen'],
                                    ort=binder.get('ort', '') if binder else '',
-                                   seitenListe=[self._page_brief(p) for p in pages]))
+                                   seitenListe=[self._page_brief(p, binder) for p in pages]))
             return {'bereit': self.ready.is_set(), 'status': self.status, 'verbunden': bool(self.tab),
                     'wartet': bool(getattr(self.tab, 'wartend', 0)), 'anmeldung': bool(self.ab.settings.get('google')),
                     'tabelle': self.sheet_info.get('tabelle', ''), 'tabelleFehler': self.sheet_error,
-                    'laeufe': laeufe}
+                    'laeufe': laeufe, 'ordner': [{'id': o['id'], 'name': o['name'], 'seiten': len(o['seiten'])}
+                                                 for o in sorted(self.ab.ordner.values(), key=lambda o: o['name'])]}
 
-    def _page_brief(self, p):
+    def _page_brief(self, p, binder=None):
         karten = p.get('karten') or []
-        return {'id': p['id'], 'nr': p['nr'], 'status': p['status'], 'karten': len(karten), 'aenderung': p.get('aenderung', 0),
+        stored = binder['seiten'] if binder else []
+        return {'loeschen': bool(p.get('loeschen')), 'ordnerId': binder['id'] if binder else '',
+                'ersetztNr': stored.index(p['ersetzt']) + 1 if p.get('ersetzt') in stored else None,'id': p['id'], 'nr': p['nr'], 'status': p['status'], 'karten': len(karten), 'aenderung': p.get('aenderung', 0),
                 'unsicher': sum(1 for c in karten if c.get('unsicher') and not c.get('weg')),
                 'doppelt': p.get('doppelt'), 'fehler': p.get('fehler', '')}
 
@@ -602,6 +615,11 @@ class Scanner:
                 k.pop('vektor', None)
                 karten.append(k)
             stored = binder['seiten'] if binder else []
+            fehlend, moved = self._warnings(lauf, binder, page)
+            for i, m in moved.items():
+                karten[i]['verschoben'] = m
+            out.update(fehlend=fehlend, ordnerId=binder['id'] if binder else '', gespeichert=[
+                {'id': sid, 'nr': n + 1} for n, sid in enumerate(stored)] if lauf.get('modus') == 'seiten' else [])
             out.update(karten=karten, art=lauf['art'], modus=lauf.get('modus'), zuordnen=lauf['zuordnen'],
                        ordner=binder['name'] if binder else '', faecher=binder['faecher'] if binder else 9,
                        ersetztNr=stored.index(page['ersetzt']) + 1 if page.get('ersetzt') in stored else None)
@@ -664,7 +682,7 @@ class Scanner:
                 card['zustand'] = ch['zustand']
             if ch.get('sprache') in LANGS:
                 card['sprache'] = ch['sprache']
-            for k in ('weg', 'neuesExemplar'):
+            for k in ('weg', 'neuesExemplar', 'nichtVerschoben'):
                 if k in ch:
                     card[k] = bool(ch[k])
             if 'exemplar' in ch:
@@ -803,6 +821,163 @@ class Scanner:
                                          if not (a['seite'] == page_id and a['karte'] == req['karte'])] + [req]
             return req
 
+    # ------------------------------------------------------------------
+    # Ordner bearbeiten (#72): Seiten ansehen, neu fotografieren, einfügen, löschen
+    # ------------------------------------------------------------------
+
+    def _binder(self, binder_id):
+        binder = self.ab.ordner.get(binder_id or '')
+        if not binder:
+            raise Fehler('Diesen Ordner gibt es nicht mehr.')
+        return binder
+
+    def _open_lauf(self, binder):
+        return next((l for l in self.ab.laeufe.values() if l.get('ordner') == binder['id'] and l['status'] != 'abgeschlossen'),
+                    None)
+
+    def _edit_lauf(self, binder):
+        """offene Aktualisierung „einzelne Seiten“ dieses Ordners, sonst eine neue"""
+        lauf = self._open_lauf(binder)
+        if lauf and lauf['status'] == 'senden':
+            raise Fehler('Dieser Ordner geht gerade ins Sheet. Bitte einen Moment warten.')
+        if lauf and (lauf['art'] != 'aktualisieren' or lauf.get('modus') != 'seiten'):
+            raise Fehler('Für diesen Ordner läuft noch ein anderer Scan. Bitte ihn erst beenden oder abschließen.')
+        if lauf:
+            return lauf
+        if not binder['seiten']:
+            raise Fehler('Dieser Ordner hat noch keine gespeicherten Seiten.')
+        return self.ab.laeufe[self.new_lauf('aktualisieren', ordner=binder['id'], modus='seiten')['id']]
+
+    def _run_pages(self, lauf):
+        return [self.ab.seiten[s] for s in lauf['seiten'] if s in self.ab.seiten and self.ab.seiten[s]['status'] != 'verworfen']
+
+    def _binder_now(self, lauf, binder, done_only=True):
+        """Seiten des Ordners, wie sie nach dem Abschluss wären, in ihrer Reihenfolge -> [Seite]. done_only: Fotos, die
+        noch erkannt werden, zählen noch nicht (bis dahin gilt die alte Seite)"""
+        pages = [p for p in self._run_pages(lauf) if not done_only or p['status'] not in ('erkennt', 'fehler')]
+        return [self.ab.seiten[i] for i in plan.order(binder['seiten'], pages) if i in self.ab.seiten]
+
+    def _warnings(self, lauf, binder, page):
+        """Neues Foto gegen den Ordner: Karten der alten Seite, die fehlen, und Karten, die noch auf einer anderen Seite
+        stehen -> (fehlend [{id, karte, stand}], {Stelle der Karte: {seite, nr, nein}})"""
+        if (lauf['art'] != 'aktualisieren' or lauf.get('modus') != 'seiten' or not binder or page.get('loeschen')
+                or page['status'] in ('erkennt', 'fehler', 'verworfen')):
+            return [], {}
+        before = Counter(x for s in binder['seiten'] if s in self.ab.seiten for x in plan.ids_of(self.ab.seiten[s]))
+        now = [p for p in self._binder_now(lauf, binder) if not p.get('loeschen')]
+        after = Counter(x for p in now for x in plan.ids_of(p))
+        nr = {p['id']: n + 1 for n, p in enumerate(q for q in self._binder_now(lauf, binder, False) if not q.get('loeschen'))}
+        old_page = self.ab.seiten.get(page.get('ersetzt') or '')
+        old = Counter(plan.ids_of(old_page)) if old_page else Counter()
+        mine = Counter(plan.ids_of(page))
+        fehlend, seen = [], set()
+        for k in filter(None, map(plan.chosen, (old_page or {}).get('karten') or [])):
+            if k['id'] in seen or old[k['id']] <= mine[k['id']]:
+                continue
+            seen.add(k['id'])
+            stand = ('gefunden' if after[k['id']] >= before[k['id']] else
+                     'entfernt' if k['id'] in (page.get('fehlendOk') or []) else 'offen')
+            fehlend.append({'id': k['id'], 'karte': k, 'stand': stand})
+        moved = {}
+        for i, c in enumerate(page['karten']):
+            k = plan.chosen(c)
+            if not k or mine[k['id']] <= old[k['id']] or after[k['id']] <= before[k['id']]:
+                continue
+            other = next((p for p in now if p['id'] != page['id'] and k['id'] in plan.ids_of(p)), None)
+            if other:
+                moved[i] = {'seite': other['id'], 'nr': nr.get(other['id']), 'nein': bool(c.get('nichtVerschoben'))}
+        return fehlend, moved
+
+    def set_missing_ok(self, page_id, card_id, ok=True):
+        """PC: eine fehlende Karte wurde aus dem Ordner genommen („Karte entfernt“), die Warnung ist erledigt"""
+        with self.lock:
+            page = self._editable(page_id)
+            done = set(page.get('fehlendOk') or [])
+            (done.add if ok else done.discard)(str(card_id))
+            page['fehlendOk'] = sorted(done)
+            page['aenderung'] = page.get('aenderung', 0) + 1
+            self.ab.save_seite(page)
+
+    def binder_view(self, binder_id):
+        """PC: Seiten eines Ordners in der Reihenfolge nach dem Abschluss, mit dem, was der offene Scan an ihnen ändert"""
+        with self.lock:
+            binder = self._binder(binder_id)
+            lauf = self._open_lauf(binder)
+            edit = lauf if lauf and lauf.get('modus') == 'seiten' else None
+            reqs = self.anfragen.get(edit['id'], []) if edit else []
+            pages = self._run_pages(edit) if edit else []
+            waiting = {a['ersetzt'] for a in reqs if a.get('ersetzt')}
+            fake = [{'id': a['id'], 'nach': a['nach'], 'anfrage': a} for a in reqs if 'nach' in a]
+            items = {p['id']: p for p in pages + fake}
+            out, n = [], 0
+            for sid in plan.order(binder['seiten'], pages + fake):
+                p = items.get(sid) or self.ab.seiten.get(sid)
+                if not p:
+                    continue
+                if p.get('anfrage'):
+                    e = {'art': 'wartet', 'anker': p['nach'], 'text': p['anfrage']['text']}
+                elif p.get('loeschen'):
+                    e = {'art': 'geloescht', 'anker': p['ersetzt'], 'foto': p['ersetzt'],
+                         'altNr': binder['seiten'].index(p['ersetzt']) + 1 if p['ersetzt'] in binder['seiten'] else None,
+                         'karten': len(self.ab.seiten.get(p['ersetzt'], {}).get('karten') or [])}
+                elif sid in items:
+                    e = {'art': 'ersetzt' if p.get('ersetzt') else 'neu', 'anker': p.get('ersetzt') or p.get('nach'),
+                         'foto': sid, 'status': p['status'], 'karten': len(p.get('karten') or [])}
+                else:
+                    e = {'art': 'gespeichert', 'anker': sid, 'foto': sid, 'karten': len(p.get('karten') or []),
+                         'wartet': sid in waiting}
+                if e['art'] != 'geloescht':
+                    n += 1
+                    e['nr'] = n
+                out.append(dict(e, id=sid))
+            return {'id': binder['id'], 'name': binder['name'], 'ort': binder.get('ort', ''), 'faecher': binder['faecher'],
+                    'lauf': lauf['id'] if lauf else None, 'anderer': bool(lauf) and not edit, 'seiten': out}
+
+    def binder_action(self, binder_id, aktion, seite=''):
+        """PC, Ordneransicht: 'foto' (gespeicherte Seite neu fotografieren), 'einfuegen' (neue Seite hinter seite, ''
+        am Anfang), 'loeschen' (gespeicherte Seite), 'abbrechen' (Anfrage ans Handy, seite = ihre ID)"""
+        with self.lock:
+            binder = self._binder(binder_id)
+            if aktion == 'abbrechen':
+                lauf = self._open_lauf(binder)
+                if lauf:
+                    self.anfragen[lauf['id']] = [a for a in self.anfragen.get(lauf['id'], []) if a['id'] != seite]
+                return {}
+            if aktion not in ('foto', 'einfuegen', 'loeschen'):
+                raise Fehler('Unbekannte Aktion.')
+            if (seite or aktion != 'einfuegen') and seite not in binder['seiten']:
+                raise Fehler('Diese Seite gibt es im Ordner nicht (mehr). Bitte die Ansicht neu öffnen.')
+            lauf = self._edit_lauf(binder)
+            nr = binder['seiten'].index(seite) + 1 if seite else 0
+            cur = next((p for p in self._run_pages(lauf) if aktion != 'einfuegen' and p.get('ersetzt') == seite), None)
+            if aktion == 'loeschen':
+                if cur and not cur.get('loeschen'):
+                    raise Fehler('Für Seite %d gibt es schon ein neues Foto. Verwirf erst das, wenn die Seite weg soll.' % nr)
+                if not cur:
+                    page = {'id': ablage.new_id('s'), 'lauf': lauf['id'], 'ordner': binder['id'], 'nr': 0,
+                            'status': 'geprueft', 'karten': [], 'zeit': ablage.now(), 'aenderung': 0, 'ersetzt': seite,
+                            'ersetztFest': True, 'doppelt': None, 'loeschen': True}
+                    lauf['seiten'].append(page['id'])
+                    self.ab.save_seite(page)
+                    self.ab.save_laeufe()
+                    self.anfragen[lauf['id']] = [a for a in self.anfragen.get(lauf['id'], []) if a.get('ersetzt') != seite]
+                return {'lauf': lauf['id']}
+            if cur:
+                if cur.get('loeschen'):
+                    raise Fehler('Seite %d ist zum Löschen vorgemerkt. Nimm das erst zurück.' % nr)
+                return dict(self.ask_phone(cur['id']), lauf=lauf['id'])
+            req = {'id': ablage.new_id('a'), 'art': 'seite', 'seite': '', 'karte': None}
+            if aktion == 'foto':
+                req.update(ersetzt=seite, text='Seite %d neu fotografieren' % nr)
+            else:
+                req.update(nach=seite, text='Neue Seite hinter Seite %d einfügen' % nr if nr else 'Neue Seite am Anfang einfügen')
+            if lauf['fertig']:  # das Handy war schon fertig: wieder öffnen, damit es die Anfrage sieht
+                lauf['fertig'] = False
+                self.ab.save_laeufe()
+            self.anfragen[lauf['id']] = [a for a in self.anfragen.get(lauf['id'], [])
+                                         if not (aktion == 'foto' and a.get('ersetzt') == seite)] + [req]
+            return dict(req, lauf=lauf['id'])
+
     def closing(self, lauf_id):
         """PC: was der Abschluss einer Aktualisierung ändert -> {neu: [...], fehlend: [...], offen: Seiten ungeprüft}"""
         with self.lock:
@@ -936,13 +1111,8 @@ class Scanner:
             if lauf['modus'] == 'ganz':
                 binder['seiten'] = [p['id'] for p in pages]
             else:
-                order = list(binder['seiten'])
-                for p in pages:
-                    if p.get('ersetzt') in order:
-                        order[order.index(p['ersetzt'])] = p['id']
-                    else:
-                        order.append(p['id'])
-                binder['seiten'] = order
+                gone = {p['id'] for p in pages if p.get('loeschen')}
+                binder['seiten'] = [s for s in plan.order(binder['seiten'], pages) if s not in gone]
             for p in pages:
                 p['status'] = 'uebernommen'
                 self.ab.save_seite(p)

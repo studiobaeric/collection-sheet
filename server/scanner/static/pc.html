@@ -95,6 +95,22 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .tag.neu { background: #fff3c4; color: #6d5300; }
 .tag.vorhanden { background: #dde8fb; color: #1a4a9c; }
 .tag.weg { background: #eee; color: #555; }
+.cell.moved { box-shadow: 0 0 0 3px var(--warn) inset; }
+.binders { margin: 0 0 12px; }
+.binders h3 { margin: 0 0 4px; font-size: 13px; color: var(--mut); }
+.binders div { padding: 3px 8px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; }
+.binders div:hover { background: #eceef1; }
+.binders div.sel { border-color: var(--acc2); }
+.bpages { display: flex; flex-wrap: wrap; align-items: stretch; gap: 0; }
+.bpage { width: 170px; border: 1px solid var(--line); border-radius: 10px; padding: 8px; background: var(--box); display: flex; flex-direction: column; gap: 6px; }
+.bpage img, .bpage .ph { width: 100%; aspect-ratio: 3 / 4; object-fit: cover; border-radius: 6px; background: #dfe2e6; cursor: pointer; }
+.bpage .ph { display: flex; align-items: center; justify-content: center; color: var(--mut); text-align: center; font-size: 12px; cursor: default; }
+.bpage.geloescht img { opacity: .35; }
+.bpage.hi { border: 3px solid var(--warn); }
+.bpage .acts { display: flex; flex-wrap: wrap; gap: 4px; }
+.bpage .badge { font-size: 12px; font-weight: 600; }
+.bins { width: 26px; display: flex; align-items: center; justify-content: center; }
+.bins button { padding: 2px 6px; font-size: 14px; line-height: 1; }
 .cell .cap { position: absolute; left: 0; right: 0; bottom: 0; background: rgba(255,255,255,.93); padding: 3px 6px; font-size: 12px; line-height: 1.3; }
 .cell .cap b { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cell .hov { position: absolute; left: 4px; right: 4px; top: 26px; display: none; grid-template-columns: 1fr 1fr; gap: 3px; }
@@ -299,6 +315,10 @@ async function poll() {
     if (S.view === 'seite' && p && shown && !S.drag && !S.saving && S.dragCard == null &&
         (shown.status !== p.status || (shown.aenderung || 0) !== p.aenderung || shown.karten.length !== p.karten)) await openPage(S.sel, true);
     if (S.view === 'seite' && !p) { S.view = null; S.sel = null; S.page = null; autoSelect(); }
+    if (S.view === 'ordner' && S.binder) {
+      const b = await api('ordner', { ordner: S.binder.id }).catch(() => null);
+      if (b && S.view === 'ordner') { S.binder = b; renderBinder(); }
+    }
   } catch (e) { /* steht im Kasten oben */ } finally {
     S.busy = false;
   }
@@ -407,9 +427,12 @@ function toggleRun(id) {
 
 function renderRuns() {
   const z = S.z;
-  if (!z.laeufe.length) { $('runs').innerHTML = '<p class="hint">Noch nichts gescannt. Verbinde das Handy (QR-Code rechts) und starte dort einen Scan.</p>'; return; }
-  $('runs').innerHTML = z.laeufe.map((l) => {
+  const binders = (z.ordner || []).length ? '<div class="binders"><h3>Ordner</h3>' + z.ordner.map((o) => '<div class="' + (S.view === 'ordner' && S.binder && S.binder.id === o.id ? 'sel' : '') +
+    '" title="Seiten ansehen und bearbeiten" onclick="openBinder(\'' + o.id + '\')">' + esc(o.name) + ' <span class="hint">· ' + o.seiten + ' S.</span></div>').join('') + '</div>' : '';
+  if (!z.laeufe.length) { $('runs').innerHTML = binders + '<p class="hint">Noch nichts gescannt. Verbinde das Handy (QR-Code rechts) und starte dort einen Scan.</p>'; return; }
+  $('runs').innerHTML = binders + z.laeufe.map((l) => {
     const pages = l.seitenListe.map((p) => {
+      if (p.loeschen) return '<div class="done" title="Wird beim Abschluss aus dem Ordner gelöscht" onclick="openBinder(\'' + p.ordnerId + '\')">✕ Seite ' + (p.ersetztNr || '?') + ' löschen</div>';
       const s = STATUS[p.status] || [p.status, ''];
       const dup = dupOf(p.id) ? '<span class="dup" title="Doppelt fotografiert?">⚠</span>' : '';
       return '<div class="' + s[1] + (p.id === S.sel && S.view === 'seite' ? ' sel' : '') + '" title="' + s[0] + '" onclick="openPage(\'' + p.id + '\')">' + dup + 'Seite ' +
@@ -424,8 +447,9 @@ function renderRuns() {
       acts = '<button ' + (todo ? 'disabled title="Erst alle Seiten übernehmen oder verwerfen"' : 'class="main"') + ' onclick="closeSimple(\'' + l.id + '\')">Scan beenden</button>';
     }
     const zu = ZU.has(l.id);
+    const fotos = l.seitenListe.filter((p) => !p.loeschen).length;
     return '<div class="run"><h3 onclick="toggleRun(\'' + l.id + '\')" title="' + (zu ? 'Seiten zeigen' : 'Seiten einklappen') + '"><span class="pfeil">' + (zu ? '▸' : '▾') + '</span>' +
-      esc(runName(l)) + '</h3><div class="sub">' + l.seitenListe.length + (l.seitenListe.length === 1 ? ' Seite' : ' Seiten') + (todo ? ', ' + todo + ' offen' : '') + ' · ' + (l.fertig ? 'Handy ist fertig' : 'Handy fotografiert noch') +
+      esc(runName(l)) + '</h3><div class="sub">' + fotos + (fotos === 1 ? ' Seite' : ' Seiten') + (todo ? ', ' + todo + ' offen' : '') + ' · ' + (l.fertig ? 'Handy ist fertig' : 'Handy fotografiert noch') +
       (l.zuordnen && l.art !== 'lose' ? ' · ordnet vorhandene Karten zu' : '') + (l.modus ? ' · ' + (l.modus === 'ganz' ? 'ganzer Ordner' : 'einzelne Seiten') : '') + '</div>' +
       (l.fehler ? '<div class="errbox">' + esc(l.fehler) + '</div>' : '') +
       (zu ? '' : '<div class="pages">' + (pages || '<span class="hint">Noch keine Seite.</span>') + '</div>') + '<div class="acts">' + acts + '</div></div>';
@@ -587,9 +611,10 @@ function renderPage() {
   }
   if (update && p.status !== 'erkennt') {
     notes += '<p class="hint">' + (p.modus === 'ganz' ? 'Ganzer Ordner: ' : '') + (p.ersetztNr ? 'Ersetzt Seite ' + p.ersetztNr + ' des Ordners.' :
-      (p.modus === 'ganz' ? '' : 'Neue Seite, kommt hinten in den Ordner.')) + (p.modus === 'seiten' ? ' Ändern lässt sich das am Handy (Seite antippen).' : '') +
+      (p.modus === 'ganz' ? '' : p.nach != null ? 'Neue Seite an der Stelle, die du in der Ordneransicht gewählt hast.' : 'Neue Seite, kommt hinten in den Ordner.')) + (p.modus === 'seiten' ? ' Ändern lässt sich das am Handy (Seite antippen).' : '') +
       ' Ins Sheet geht alles erst beim Abschluss.</p>';
   }
+  notes += warningsHtml(p);
   if (!S.z.verbunden && p.status === 'bereit') notes += '<p class="hint">Ohne Verbindung zum Sheet weiß der Scanner nicht, welche Karten du schon hast: alle zeigen „neu“.</p>';
   const ed = editable(), sel = ed && p.karten[S.card];
   const wait = S.quads[p.id] || {};  // gezogen, wird noch erkannt: gestrichelt
@@ -613,11 +638,11 @@ function renderPage() {
   const drop = (c) => (ed ? ' ondragover="dragOver(event)" ondragleave="this.classList.remove(\'over\')" ondrop="dropCard(event,' + c + ')"' : '');
   const cell = (i, c) => {
     const k = p.karten[i], g = k.gewaehlt;
-    return '<div class="cell' + (i === S.card ? ' sel' : '') + (k.unsicher && !k.weg ? ' unsure' : '') + (k.weg ? ' weg' : '') + '" onclick="pick(' + i + ')"' +
+    return '<div class="cell' + (i === S.card ? ' sel' : '') + (k.unsicher && !k.weg ? ' unsure' : '') + (k.verschoben && !k.verschoben.nein ? ' moved' : '') + (k.weg ? ' weg' : '') + '" onclick="pick(' + i + ')"' +
       (ed ? ' draggable="true" ondragstart="dragCard(event,' + i + ')" ondragend="dragEnd()"' : '') + drop(c) + '>' +
       cardImg(g, k.sprache) + '<span class="no">' + (i + 1) + '</span>' + infoTag(k) + '<div class="cap"><b>' + esc(g ? g.name : 'keine Karte') + '</b>' +
       [g ? setSym(g) + ' ' + esc(numText(g)) : '', k.sprache === 'DE' ? '' : esc(k.sprache), k.variante !== 'base' ? esc(label(VARIANTS, k.variante)) : '',
-        k.zustand ? esc(k.zustand) : ''].filter(Boolean).join(' · ') + '</div>' +
+        k.zustand ? esc(k.zustand) : '', k.verschoben && k.verschoben.nein ? 'weiteres Exemplar' : ''].filter(Boolean).join(' · ') + '</div>' +
       (ed ? '<div class="hov"><button title="Andere Treffer" onclick="event.stopPropagation();pick(' + i + ',\'treffer\')">Treffer</button>' +
         '<button onclick="event.stopPropagation();pick(' + i + ');setWeg(' + !k.weg + ')">' + (k.weg ? 'Doch rein' : 'Weglassen') + '</button>' +
         '<button title="Nummer oder Name eingeben" onclick="event.stopPropagation();pick(' + i + ',\'suche\')">Nummer</button></div>' : '') + '</div>';
@@ -627,6 +652,98 @@ function renderPage() {
   $('view').innerHTML = notes + (p.karten.length || p.status === 'erkennt' ? '' : '<p class="hint">Keine Karte gefunden: eine leere Seite? Dann übernehmen, sonst neu aufnehmen.</p>') +
     '<div class="review">' + photo + grid + '<div id="cardPanel"></div></div>' + fab;
   renderCard();
+}
+
+// ---------------------------------------------------------------- Abgleich mit dem Ordner (#72)
+
+/** Fehlende Karten der alten Seite und Karten, die noch auf einer anderen Seite stehen */
+function warningsHtml(p) {
+  let h = '';
+  const ed = editable();
+  for (const f of p.fehlend || []) {
+    const name = '<b>' + esc(f.karte.name) + '</b> ' + esc(numText(f.karte));
+    if (f.stand === 'gefunden') { h += '<p class="hint ok">✓ ' + name + ' ist jetzt auf einer anderen Seite.</p>'; continue; }
+    if (f.stand === 'entfernt') {
+      h += '<p class="hint">' + name + ': aus dem Ordner genommen, bleibt ohne Ordner in der Sammlung (beim Abschluss änderbar). ' +
+        (ed ? '<button class="small" onclick="missingOk(\'' + f.id + '\', false)">Zurück</button>' : '') + '</p>';
+      continue;
+    }
+    h += '<div class="warnbox">' + name + ' war auf dieser Seite und fehlt auf dem neuen Foto.' + (ed ? ' ' + (S.elsewhere === f.id ?
+      '<br>Wo ist sie jetzt? <button class="small" onclick="binderAct(\'einfuegen\', S.page.ersetzt)">Neue Seite dahinter fotografieren</button> ' +
+      '<select onchange="if (this.value) binderAct(\'foto\', this.value)"><option value="">Auf vorhandener Seite …</option>' +
+      p.gespeichert.filter((g) => g.id !== p.ersetzt).map((g) => '<option value="' + g.id + '">Seite ' + g.nr + ' neu fotografieren</option>').join('') + '</select> ' +
+      '<button class="small" onclick="S.elsewhere=null;renderPage()">Abbrechen</button>' :
+      '<button class="small" onclick="missingOk(\'' + f.id + '\', true)">Karte entfernt</button> <button class="small" onclick="S.elsewhere=\'' + f.id + '\';renderPage()">Karte auf anderer Seite</button>') : '') + '</div>';
+  }
+  p.karten.forEach((k, i) => {
+    const v = k.verschoben, g = k.gewaehlt;
+    if (!v || v.nein || k.weg) return;
+    h += '<div class="warnbox">Karte ' + (i + 1) + ' (<b>' + esc(g ? g.name : '') + '</b> ' + esc(numText(g)) + ') steht auch auf Seite ' + (v.nr || '?') +
+      '. Ist sie verschoben worden?' + (ed ? ' <button class="small" onclick="openBinder(S.page.ordnerId, \'' + v.seite + '\')">Ja, Seite ' + (v.nr || '') + ' zeigen</button> ' +
+      '<button class="small" onclick="pick(' + i + ');change({ nichtVerschoben: true })">Nein, weiteres Exemplar</button>' : '') + '</div>';
+  });
+  return h;
+}
+
+async function missingOk(id, ok) {
+  if (await act(() => api('fehlendOk', { seite: S.page.id, karte: id, ok: ok }))) openPage(S.page.id, true);
+}
+
+async function binderAct(aktion, seite, binderId) {
+  const r = await act(() => api('ordnerAktion', { ordner: binderId || S.page.ordnerId, aktion: aktion, seite: seite || '' }));
+  if (!r) return;
+  S.elsewhere = null;
+  if (r.text) toast('Ans Handy geschickt: ' + r.text);
+  await poll();
+  if (S.view === 'ordner') openBinder(S.binder.id, S.binderHi, true); else if (S.page) openPage(S.page.id, true);
+}
+
+// ---------------------------------------------------------------- Ordneransicht (#72)
+
+async function openBinder(id, hi, keep) {
+  const b = await act(() => api('ordner', { ordner: id }));
+  if (!b) return;
+  S.binder = b;
+  S.binderHi = hi || null;
+  if (!keep) S.binderKey = '';
+  S.view = 'ordner';
+  S.sel = null;
+  renderBinder();
+  renderRuns();
+}
+
+function renderBinder() {
+  const b = S.binder;
+  const key = JSON.stringify(b);
+  if (key === S.binderKey) return;  // poll: nur neu zeichnen, wenn sich etwas geändert hat
+  S.binderKey = key;
+  const ins = (anker) => '<div class="bins">' + (anker == null || b.anderer ? '' : '<button title="Hier eine neue Seite einfügen (Foto am Handy)" onclick="binderAct(\'einfuegen\', \'' + anker + '\', S.binder.id)">+</button>') + '</div>';
+  const tile = (e) => {
+    const img = e.art === 'wartet' ? '<div class="ph">Neue Seite: wartet aufs Foto vom Handy</div>' :
+      '<img src="/bild/' + encodeURIComponent(e.foto) + '?b=400" alt="" onclick="' + (e.art === 'ersetzt' || e.art === 'neu' ? 'openPage(\'' + e.id + '\')' : 'window.open(\'/bild/' + encodeURIComponent(e.foto) + '\')') + '">';
+    const what = { gespeichert: e.wartet ? 'Wartet aufs Foto vom Handy' : '', ersetzt: 'Neues Foto' + (e.status === 'geprueft' ? ', geprüft' : e.status === 'erkennt' ? ', wird erkannt' : ''),
+      neu: 'Neue Seite' + (e.status === 'geprueft' ? ', geprüft' : e.status === 'erkennt' ? ', wird erkannt' : ''), geloescht: 'Wird gelöscht', wartet: '' }[e.art];
+    let acts = '';
+    if (!b.anderer) {
+      if (e.art === 'gespeichert') acts = '<button class="small" onclick="binderAct(\'foto\', \'' + e.id + '\', S.binder.id)">Neu fotografieren</button><button class="small" onclick="binderAct(\'loeschen\', \'' + e.id + '\', S.binder.id)">Löschen</button>';
+      if (e.art === 'ersetzt' || e.art === 'neu') acts = '<button class="small" onclick="openPage(\'' + e.id + '\')">Prüfen</button><button class="small" onclick="binderDrop(\'' + e.id + '\')">Verwerfen</button>';
+      if (e.art === 'geloescht') acts = '<button class="small" onclick="binderDrop(\'' + e.id + '\')">Zurücknehmen</button>';
+      if (e.art === 'wartet') acts = '<button class="small" onclick="binderAct(\'abbrechen\', \'' + e.id + '\', S.binder.id)">Abbrechen</button>';
+    }
+    return '<div class="bpage ' + e.art + (S.binderHi && (e.id === S.binderHi || e.foto === S.binderHi) ? ' hi' : '') + '">' + img +
+      '<div>' + (e.nr ? 'Seite ' + e.nr : e.altNr ? 'bisher Seite ' + e.altNr : '') + (e.karten != null ? ' <span class="hint">· ' + e.karten + ' Karten</span>' : '') + '</div>' +
+      (what ? '<div class="badge">' + esc(what) + '</div>' : '') + '<div class="acts">' + acts + '</div></div>';
+  };
+  let h = '<div class="pagehead"><h2>Ordner „' + esc(b.name) + '“</h2>' + (b.ort ? '<span class="hint">' + esc(b.ort) + '</span>' : '') + '</div>';
+  if (b.anderer) h += '<div class="warnbox">Für diesen Ordner läuft gerade ein anderer Scan (neuer Ordner oder ganzer Ordner). Bearbeiten geht, wenn er abgeschlossen ist.</div>';
+  else h += '<p class="hint">„Neu fotografieren“ und „+“ schicken das Handy zur Kamera. Der Scanner vergleicht das neue Foto mit dem Ordner und warnt bei fehlenden oder verschobenen Karten. Ins Sheet geht alles erst mit „Abschluss …“ links.</p>';
+  if (S.binderHi) h += '<div class="warnbox">Die markierte Seite hat die Karte noch. Fotografiere sie neu oder lösche sie, dann verschwindet die Warnung.</div>';
+  h += '<div class="bpages">' + ins('') + b.seiten.map((e) => tile(e) + ins(e.anker)).join('') + '</div>';
+  $('view').innerHTML = h;
+}
+
+async function binderDrop(id) {
+  if (await act(() => api('verwerfen', { seite: id }))) { await poll(); openBinder(S.binder.id, S.binderHi, true); }
 }
 
 function label(list, v) { const x = list.find((o) => o[0] === v); return x ? x[1] : v; }

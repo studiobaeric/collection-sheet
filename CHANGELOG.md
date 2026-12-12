@@ -14,6 +14,8 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Ordner in der Seitenleiste des Kartenscanners einklappbar
 - Kartenscanner findet Karten in Toploadern (vorher oft nur eine)
 - Gezogene Ecken bleiben am PC sofort, wo du sie loslässt
+- Ordneransicht am PC: Seiten neu fotografieren, einfügen, löschen
+- Warnung bei fehlenden oder verschobenen Karten im Ordner
 
 ## [1.3.4] – 2026-12-10
 
