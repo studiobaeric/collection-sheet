@@ -98,4 +98,6 @@ uv pip install -r requirements.txt pytest pillow
 python -m pytest tests
 ```
 
+Die Handy-Seite (`static/handy.html`) prüft `NODE_PATH="$(npm root -g)" node tools/handy-strom.js` im Repo-Ordner: Livebild, Foto, Malmodus und Pause in Chromium mit künstlicher Kamera (braucht Playwright).
+
 Ohne exe starten: `python -m scanner.app` (Kartenscanner) oder `python -m scanner.measure ~/Bilder/Testfotos` (Messung). Die Kartendaten landen dabei unter `~/.local/share/kartenscanner` (oder in `DATA_DIR`).

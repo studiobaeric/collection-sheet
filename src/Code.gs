@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.3.3
+ *  Pokémon-Sammlung · Version 1.3.4
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -34,7 +34,7 @@
 const API = 'https://api.tcgdex.net/v2/';
 
 // Version dieses Codes (Releases auf GitHub, siehe Update.gs). Vorabversionen z. B. '1.1.0-beta.1'.
-const TOOL_VERSION = '1.3.3';
+const TOOL_VERSION = '1.3.4';
 
 const SHEETS = {
   dash: 'Dashboard',
@@ -123,7 +123,8 @@ const LANGS = [['DE', 'Deutsch'], ['EN', 'Englisch'], ['FR', 'Französisch'], ['
   ['ES', 'Spanisch'], ['PT', 'Portugiesisch'], ['NL', 'Niederländisch'], ['PL', 'Polnisch'],
   ['JP', 'Japanisch'], ['KO', 'Koreanisch'], ['ZH', 'Chinesisch']];
 const SORT_OPTIONS = ['Set und Nummer', 'Name', 'Wert', 'Zuletzt hinzugefügt'];
-const VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition' };
+// cosmic (#88): Cosmic Holo kennt tcgdex nicht als Variante, darum bei jeder Karte wählbar
+const VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition', cosmic: 'Cosmic Holo' };
 const SUFFIX_RE = /^(.*?)[\s\-]+(ex|EX|GX|V|VMAX|VSTAR|V-UNION|BREAK|LV\.X|Lv\.X|δ|☆|◇)$/;
 const EUR_FORMAT = '#,##0.00 "€"';
 const DATE_TIME_FORMAT = 'dd.mm.yyyy hh:mm';
@@ -998,7 +999,7 @@ function groupRows_(rows) {
 
 /**
  * Variante als Code: Codes in beliebiger Schreibweise und Anzeigenamen ('Reverse Holo', '1. Edition',
- * 'Non Holo' …) -> normal/holo/reverse/firstEdition. Unbekannter Text bleibt, wie er ist.
+ * 'Non Holo', 'Cosmos Holo' …) -> normal/holo/reverse/firstEdition/cosmic. Unbekannter Text bleibt, wie er ist.
  */
 function variantCode_(x) {
   const raw = x == null ? '' : x;
@@ -1009,7 +1010,9 @@ function variantCode_(x) {
     'holo': 'holo',
     'reverse': 'reverse', 'reverse holo': 'reverse', 'reverse-holo': 'reverse', 'reverseholo': 'reverse', 'rev holo': 'reverse',
     'firstedition': 'firstEdition', 'first edition': 'firstEdition', '1. edition': 'firstEdition', '1.edition': 'firstEdition',
-    '1st edition': 'firstEdition', 'erste edition': 'firstEdition'
+    '1st edition': 'firstEdition', 'erste edition': 'firstEdition',
+    'cosmic': 'cosmic', 'cosmic holo': 'cosmic', 'cosmic-holo': 'cosmic', 'cosmicholo': 'cosmic',
+    'cosmos': 'cosmic', 'cosmos holo': 'cosmic', 'cosmos-holo': 'cosmic', 'cosmosholo': 'cosmic'
   };
   return map[s] || raw;
 }
@@ -1807,10 +1810,14 @@ function onEdit(e) {
  */
 function beiStrukturAenderung(e) {
   // zuerst: auch eine stillgelegte Tabelle sagt dem Kartenscanner noch, wo es weitergeht (scannerApi_)
-  try { scannerInbox_(); } catch (err) { console.log('Kartenscanner-Eingang: ' + (err && err.message ? err.message : err)); }
+  let scanner = false;
+  try { scanner = scannerInbox_(); } catch (err) { console.log('Kartenscanner-Eingang: ' + (err && err.message ? err.message : err)); }
   try {
     if (takenOverBy_()) { stopTriggers_(); return; }
     const type = String((e && e.changeType) || '');
+    // die Änderung war (fast sicher) die Anfrage des Kartenscanners im Eingang; Daten hat scannerSeite_ schon wie beim
+    // Hinzufügen gespeichert. Nachziehen hielte nur die Skriptsperre fest, auf die die nächste Seite wartet (#86).
+    if (scanner) { console.log('Änderung ' + type + ' vom Kartenscanner: nichts nachzuziehen'); return; }
     if (['REMOVE_ROW', 'REMOVE_COLUMN', 'INSERT_COLUMN', 'OTHER'].indexOf(type) < 0) return;
     dropLookups_(); // vielleicht in einem der Blätter hinter den Nachschlagewerten
     afterEdit_();
@@ -1863,7 +1870,12 @@ function setupAll_() {
       'Bitte füge den Code der neueren Version wieder ein (Erweiterungen > Apps Script).');
     return '';
   }
-  const step = busySteps_('Einrichtung', 6);
+  // Kopie der Vorlage (oder einer Tabelle) mit genau diesem Code: Die Blätter stehen schon. Wartet sie auf eine
+  // Übernahme, bringt die Sets, Übersetzung und Formen aus der alten Tabelle mit, also nichts laden.
+  const ready = sheetsReady_();
+  let take = false;
+  try { take = !!updPendingTake_(); } catch (e) { /* ohne Update.gs: Sets laden wie bisher */ }
+  const step = busySteps_('Einrichtung', 2 + (ready ? 0 : 4) - (take ? 1 : 0));
   let dashMissing;
   try {
     step('Tabelle vorbereiten');
@@ -1877,7 +1889,7 @@ function setupAll_() {
       return '';
     }
     ensureSettings_();
-    dashMissing = setupSheets_(ss, false, step);
+    if (!ready) dashMissing = setupSheets_(ss, false, step);
     showDashboard_(); // eine neue Tabelle startet im Dashboard (#28)
     setupTriggers_();
   } catch (e) {
@@ -1887,11 +1899,13 @@ function setupAll_() {
   settingsSetMany_({ CODE_VERSION: TOOL_VERSION, TOOL_SHEETS: JSON.stringify(toolSheetNames_()), SETUP_AT: Utilities.formatDate(new Date(), tz_(), 'dd.MM.yyyy HH:mm') });
   let msg = 'Einrichtung fertig.';
   if (dashMissing) msg += ' ' + DASH_LOAD_FAILED;
-  try {
-    step('Sets und Übersetzung von tcgdex laden');
-    msg += ' ' + buildTranslationAndSets_();
-  } catch (e) {
-    msg += ' Sets und Übersetzung konnten nicht geladen werden (' + e.message + '). Bitte später „Pokémon > Übersetzung und Sets aktualisieren" starten.';
+  if (!take) {
+    try {
+      step('Sets und Übersetzung von tcgdex laden');
+      msg += ' ' + buildTranslationAndSets_();
+    } catch (e) {
+      msg += ' Sets und Übersetzung konnten nicht geladen werden (' + e.message + '). Bitte später „Pokémon > Übersetzung und Sets aktualisieren" starten.';
+    }
   }
   notifyDone_(msg);
   return msg;
@@ -1907,6 +1921,16 @@ function setupSheets_(ss, keepControls, step) {
   let prevName = '';
   try { prevName = ss.getActiveSheet().getName(); } catch (e) { prevName = ''; }
   step('Blätter anlegen');
+  setupPlainSheets_(ss);
+  const missing = setupFormulaSheets_(ss, keepControls, step);
+  removeDefaultSheet_(ss);
+  restoreActiveSheet_(ss, prevName);
+  dropLookups_();
+  return missing;
+}
+
+/** Blätter ohne Formeln: Kopfzeile und Formate. Auch nach der Übernahme, die sie samt alter Kopfzeile kopiert. */
+function setupPlainSheets_(ss) {
   setupDataSheet_(ss);
   setupSimpleSheet_(ss, SHEETS.sets, SET_HEADERS, [0, 1, 2, 3, 4, 7]);
   setupSimpleSheet_(ss, SHEETS.tr, TR_HEADERS, [0, 1, 3]);
@@ -1914,11 +1938,35 @@ function setupSheets_(ss, keepControls, step) {
   setupHistorySheet_(ss);
   setupCardHistSheet_(ss);
   setupImportSheets_(ss);
-  const missing = setupFormulaSheets_(ss, keepControls, step);
-  removeDefaultSheet_(ss);
-  restoreActiveSheet_(ss, prevName);
+}
+
+/** Stehen alle Blätter so, wie dieser Code sie anlegt? Das gilt für eine Kopie der Vorlage dieser Version: Die Vorlage
+ *  wird vor jeder Veröffentlichung mit genau diesem Code eingerichtet (CODE_VERSION steht erst nach setupSheets_). */
+function sheetsReady_() {
+  return settingGet_('CODE_VERSION') === TOOL_VERSION && !missingToolSheets_().length;
+}
+
+/**
+ * Nach der Übernahme in Blätter, die schon stehen (sheetsReady_): statt alles neu aufzubauen nur nachziehen, was von den
+ * übernommenen Blättern abhängt. Kopfzeilen und Formate der kopierten Blätter (eine alte Version hatte andere),
+ * Gruppen (bei Zusatzspalten), Pokédex-Nummern, Seltenheiten, Pokédex-Daten (übernommene Formen), die Sammlung nur bei
+ * anderen Zusatzspalten, Zeilenhöhen (Bilder zeigen kam mit) und Platz für die Formeln.
+ */
+function refreshSheets_(ss, step) {
+  step('Blätter an die Daten anpassen');
+  setupPlainSheets_(ss);
+  setupSimpleSheet_(ss, SHEETS.dexIds, DEX_IDS_HEADERS, [0, 1, 2, 3, 4, 5, 6]);
+  setupRaritySheet_(ss);
+  withLock_(afterDataChange_);
+  const dd = ss.getSheetByName(SHEETS.dexData);
+  if (dd) writeDexStatic_(dd, dexTop_());
+  const view = ss.getSheetByName(SHEETS.view);
+  const want = VIEW_HEADERS.concat(getViewExtras_());
+  const have = view.getRange(5, 1, 1, Math.min(want.length + 1, view.getMaxColumns())).getValues()[0]; // schmaler: neu aufbauen
+  if (have.slice(0, want.length).join('\n') !== want.join('\n') || have[want.length] !== '') setupViewSheet_(ss, true);
+  else applyRowHeights_(view);
+  ensureFormulaRoom_();
   dropLookups_();
-  return missing;
 }
 
 /**
@@ -2465,7 +2513,8 @@ function groupsFormula_(extras) {
     'Name Anzeige': 'IF(EXACT(src, "en-Ersatz"), nam & " (EN)", nam)',
     'Nummer Anzeige': 'IF(szz=0, lid, lid & "/" & szz)',
     'Variante Anzeige': 'IF(EXACT(vrt, "holo"), "' + VARIANT_LABELS.holo + '", IF(EXACT(vrt, "reverse"), "' + VARIANT_LABELS.reverse +
-      '", IF(EXACT(vrt, "firstEdition"), "' + VARIANT_LABELS.firstEdition + '", "' + VARIANT_LABELS.normal + '")))',
+      '", IF(EXACT(vrt, "firstEdition"), "' + VARIANT_LABELS.firstEdition + '", IF(EXACT(vrt, "cosmic"), "' + VARIANT_LABELS.cosmic +
+      '", "' + VARIANT_LABELS.normal + '"))))',
     'Preis Anzeige': 'IF(ISNUMBER(prc), prc, "kein Preis")',
     'Pokédex-Nr.': 'dex'
   };
@@ -3166,6 +3215,10 @@ function cardmarket_(card) {
 function priceFor_(cm, variant) {
   if (!cm) return null;
   if (variant === 'reverse') return toNum_(cm['trend-holo']);
+  if (variant === 'cosmic') { // eigenen Preis gibt es nicht (#88): der Holo-Trend, sonst der normale
+    const h = toNum_(cm['trend-holo']);
+    return h != null ? h : toNum_(cm.trend);
+  }
   const t = toNum_(cm.trend);
   if (t != null) return t;
   return variant === 'holo' ? toNum_(cm['trend-holo']) : null;
@@ -3563,7 +3616,8 @@ function cardInfo_(card, lang, en) {
   const s = summarizeCard_(card, lang);
   if (!s.image && lang === 'de' && en && en.image) s.image = en.image;
   s.priceFromEn = fromEn;
-  s.prices = { base: priceFor_(cm, s.baseVariant), reverse: priceFor_(cm, 'reverse'), firstEdition: priceFor_(cm, 'firstEdition') };
+  s.prices = { base: priceFor_(cm, s.baseVariant), reverse: priceFor_(cm, 'reverse'), firstEdition: priceFor_(cm, 'firstEdition'),
+    cosmic: priceFor_(cm, 'cosmic') };
   s.priceUpdated = cm ? ymdOf_(cm.updated) : '';
   return s;
 }
@@ -3898,7 +3952,7 @@ function addRidPut_(rid, res) {
 }
 /**
  * Karte speichern (saveStore_). req = {id, lang ('de'|'en' Datensprache),
- * variant: 'base'|'reverse'|'firstEdition', condition, qty, inputName, cardLang (Sprache der Karte, Standard 'DE'),
+ * variant: 'base'|'reverse'|'firstEdition'|'cosmic', condition, qty, inputName, cardLang (Sprache der Karte, Standard 'DE'),
  * version (Sonderversion, Standard ''), ownPrice (Zahl|null|''), rid (Anfrage-ID, optional),
  * cards (optional: die Kartendaten von der Suche im Browser, [{lang, id, data}], dann kein Abruf bei tcgdex)}
  * -> {eid, key, gkey, count, message, delta (collDelta_)}; schon gespeicherte rid: dieselbe Antwort mit repeat: true,
@@ -3925,6 +3979,7 @@ function addCard(req) {
   let variant = baseVariant_(v);
   if (req.variant === 'reverse') variant = 'reverse';
   if (req.variant === 'firstEdition') variant = 'firstEdition';
+  if (req.variant === 'cosmic') variant = 'cosmic';
   const cond = condCode_(req.condition) || '';
 
   const p = cardmarketWithFallback_(card, lang, given);
@@ -4034,34 +4089,47 @@ function addFreeCard(req) {
 // Kartenscanner-Eingang: ID, Art 'anfrage', Teil, Teile, Zeit (ms), Text ('~' + Stück des JSON, das '~' hält die Zelle
 // immer Text). beiStrukturAenderung (onChange) und alle 5 Minuten kartenscannerEingang beantworten sie mit scannerApi_;
 // die Antwort ({ok: true, …} oder {ok: false, fehler}) kommt als Zeilen mit Art 'antwort' unten dazu. Wegräumen tut nur
-// das Sheet: beantwortete Anfragen gleich, Antworten nach 15 Minuten, unvollständige Anfragen nach einer Stunde.
+// das Sheet: beantwortete Anfragen gleich, Antworten nach 2 Minuten (der Scanner holt sie nach Sekunden ab),
+// unvollständige Anfragen nach einer Stunde. Jede Anfrage schreibt eine Zeile ins Protokoll der Ausführung (#86).
 
 const SCANNER_STALE = 'Die Sammlung hat sich inzwischen geändert. Bitte am PC noch einmal übernehmen.';
 const INBOX_HEADERS = ['ID', 'Art', 'Teil', 'Teile', 'Zeit', 'Text'];
 const INBOX_CHUNK = 40000; // eine Zelle fasst 50.000 Zeichen
-const INBOX_KEEP_MS = 15 * 60 * 1000;
+const INBOX_KEEP_MS = 2 * 60 * 1000;
 const INBOX_STALE_MS = 60 * 60 * 1000;
 const INBOX_RUN_MS = 4 * 60 * 1000; // unter den 6 Minuten, die ein Skriptlauf darf
+const INBOX_ACTIVE_MS = 30 * 1000; // so lange nach einer Antwort gilt eine Strukturänderung als die des Kartenscanners
 
-/** Zeitauslöser alle 5 Minuten: holt Anfragen nach, für die onChange nicht ausgelöst hat. */
+/** Zeitauslöser alle 5 Minuten: holt Anfragen nach, für die onChange nicht ausgelöst hat, und räumt Altes weg. */
 function kartenscannerEingang() {
   try {
-    scannerInbox_();
+    scannerInbox_(true);
   } catch (e) { console.log('Kartenscanner-Eingang: ' + (e && e.message ? e.message : e)); }
 }
 
-/** Alle wartenden Anfragen beantworten, bis keine mehr kommt (höchstens INBOX_RUN_MS). */
-function scannerInbox_() {
+/**
+ * Alle wartenden Anfragen beantworten, bis keine mehr kommt (höchstens INBOX_RUN_MS). Ohne offene Anfrage (und ohne
+ * tidy, das auch Altes wegräumt) wartet der Lauf nicht auf die Sperre: Solche Läufe kosteten sonst bis zu 20 Sekunden
+ * Auslöser-Zeit für nichts (#86). -> true, wenn der Kartenscanner gerade aktiv ist (offene Anfrage oder frische Antwort)
+ */
+function scannerInbox_(tidy) {
   const sh = ss_().getSheetByName(SHEETS.inbox);
-  if (!sh || sh.getLastRow() < 2) return;
+  const last = sh ? sh.getLastRow() : 0;
+  if (last < 2) return false;
+  const now = Date.now();
+  const rows = sh.getRange(2, 2, last - 1, 4).getValues(); // Art, Teil, Teile, Zeit: ohne die langen Texte
+  const open = rows.some(function (r) { return r[0] === 'anfrage'; });
+  const active = open || rows.some(function (r) { return r[0] === 'antwort' && now - (Number(r[3]) || 0) < INBOX_ACTIVE_MS; });
+  if (!open && !tidy) return active;
   const lock = LockService.getDocumentLock(); // nicht die Skriptsperre: die nimmt scannerSeite_ selbst
-  if (!lock.tryLock(20000)) return; // ein anderer Lauf arbeitet gerade und liest danach noch einmal
+  if (!lock.tryLock(20000)) return active; // ein anderer Lauf arbeitet gerade und liest danach noch einmal
   try {
     const t0 = Date.now();
     while (scannerInboxRound_(sh) && Date.now() - t0 < INBOX_RUN_MS) { /* weiter, solange etwas kam */ }
   } finally {
     lock.releaseLock();
   }
+  return active;
 }
 
 /** Eine Runde: jede vollständige Anfrage beantworten, Altes wegräumen. -> true, wenn eine beantwortet wurde */
@@ -4087,10 +4155,11 @@ function scannerInboxRound_(sh) {
       if (now - parts[0].zeit > INBOX_STALE_MS) parts.forEach(function (p) { drop.push(p.i); });
       return;
     }
-    let res;
+    let res, req = null;
+    try { req = JSON.parse(parts.map(function (p) { return p.text.replace(/^~/, ''); }).join('')); } catch (x) { /* unten */ }
+    // Zeitprotokoll: wie lange die Anfrage lag (Uhr des PCs gegen die von Google) und was das Sheet wie lange tat
+    tmrStart_('Kartenscanner ' + (req && typeof req === 'object' ? String(req.aktion) : '?') + ', wartete ' + (Date.now() - parts[0].zeit) + ' ms,');
     try {
-      let req = null;
-      try { req = JSON.parse(parts.map(function (p) { return p.text.replace(/^~/, ''); }).join('')); } catch (x) { /* unten */ }
       if (!req || typeof req !== 'object') throw new Error('Unlesbare Anfrage.');
       res = scannerApi_(req);
       res.ok = true;
@@ -4103,6 +4172,8 @@ function scannerInboxRound_(sh) {
       sh.appendRow([id, 'antwort', j + 1, k, Date.now(), '~' + text.slice(j * INBOX_CHUNK, (j + 1) * INBOX_CHUNK)]);
     }
     SpreadsheetApp.flush(); // gleich sichtbar, nicht erst am Ende des Laufs
+    tmrStep_('Antwort');
+    tmrDone_();
     parts.forEach(function (p) { drop.push(p.i); });
     done = true;
   });
@@ -4167,7 +4238,7 @@ function scannerOrdner_(x) {
 
 /**
  * Vorgänge einer Seite (neuer Ordner, lose Karten) oder eines Ordner-Abschlusses übernehmen. Jeder Vorgang betrifft ein
- * Stück (server/scanner/plan.py): {op: 'neu', id, variant ('base'|'reverse'|'firstEdition'), cond, lang, ordner},
+ * Stück (server/scanner/plan.py): {op: 'neu', id, variant ('base'|'reverse'|'firstEdition'|'cosmic'), cond, lang, ordner},
  * {op: 'zuordnen', eid, ordner} (ein Stück ohne Ordner kommt in den Ordner), {op: 'ohneOrdner', eid}, {op: 'entfernen', eid}.
  * Alle oder keiner: Passt einer nicht mehr zur Sammlung (der PC kannte einen älteren Stand), ändert sich nichts.
  * rid: Kennung der Seite; kommt sie noch einmal (die Antwort ging unterwegs verloren), ändert sich nichts mehr.
@@ -4181,6 +4252,7 @@ function scannerSeite_(req) {
   const prev = addRidGet_('scan-' + rid);
   if (prev) return { rows: scannerRows_(dataStore_()), meldung: prev.meldung };
   const cards = scannerCards_(ops); // vor der Sperre, wie beim Hinzufügen
+  tmrStep_('tcgdex');
   const res = withLock_(function () {
     const again = addRidGet_('scan-' + rid);
     if (again) return { prev: again };
@@ -4292,7 +4364,7 @@ function scannerApply_(st, ops, cards, look) {
 
 /** Vorgang neu: ein Stück wie Hinzufügen in der Seitenleiste, mit Ordner. s: Karte aus scannerCards_ */
 function scannerAdd_(st, o, s, now) {
-  const variant = o.variant === 'reverse' || o.variant === 'firstEdition' ? o.variant : s.baseVariant;
+  const variant = o.variant === 'reverse' || o.variant === 'firstEdition' || o.variant === 'cosmic' ? o.variant : s.baseVariant;
   const price = priceFor_(s.cm, variant);
   const priceDate = s.cm ? dateText_(s.cm.updated) : '';
   const extras = {};
@@ -4653,7 +4725,7 @@ function revertAdjust(token) {
 /**
  * Exemplar-Zeile bearbeiten. changes = {cond?, cardLang?, version?, variant?, extras?: {Name: Wert}} (nur Angegebenes
  * ändert sich), qty = wie viele Exemplare dieser Zeile (Standard: alle). Bei qty < Anzahl wird die Zeile geteilt.
- * variant (#54): Code wie in VARIANT_LABELS; bei tcgdex-Karten nur eine Variante, die die Karte laut tcgdex hat, mit
+ * variant (#54): Code wie in VARIANT_LABELS; bei tcgdex-Karten nur eine Variante, die die Karte laut tcgdex hat (oder Cosmic Holo), mit
  * dem Trendpreis dieser Variante. cards wie bei addCard (optional, Kartendaten aus dem Browser).
  * Hat danach eine andere Zeile denselben Schlüssel, dieselbe Herkunft und dieselbe Quellzeile, wird zusammengelegt.
  * -> {ok, eid (Ergebniszeile), gkey, delta (collDelta_: alte und neue Gruppe; fehlt, wenn sich nichts änderte)}
@@ -4814,7 +4886,7 @@ function editVariant_(eid, variant, cards) {
   const card = fetchCard_(lang, id, null, given);
   if (!card) throw new Error('Karte ' + id + ' nicht gefunden, nichts geändert.');
   const v = card.variants || {};
-  if (want !== baseVariant_(v) && !v[want]) {
+  if (want !== baseVariant_(v) && want !== 'cosmic' && !v[want]) {
     throw new Error('Diese Karte gibt es laut tcgdex nicht als ' + VARIANT_LABELS[want] + ', nichts geändert.');
   }
   const p = cardmarketWithFallback_(card, lang, given);
@@ -4844,7 +4916,7 @@ function setGroupOwnPrice(gkey, price) {
 }
 
 /**
- * Freie Gruppe mit einer tcgdex-Karte verknüpfen. dataLang 'de'|'en', variant 'base'|'reverse'|'firstEdition'
+ * Freie Gruppe mit einer tcgdex-Karte verknüpfen. dataLang 'de'|'en', variant 'base'|'reverse'|'firstEdition'|'cosmic'
  * (auch 'normal'/'holo'). Zustand, Sprache, Sonderversion, Anzahl, Herkunft, Zusatzwerte und eigener Preis bleiben.
  * Zeilen „von Hand“ mit nun gleichem Schlüssel werden zusammengelegt. cards wie bei addCard (optional).
  * -> {gkey (neu), delta (collDelta_)}
@@ -6209,6 +6281,8 @@ const DEX_FORM_GROUPS = [['mega', 'Mega'], ['regional', 'Regionalformen'], ['gma
 const POKEAPI_CSV = 'https://raw.githubusercontent.com/PokeAPI/pokeapi/master/data/v2/csv/';
 const DEX_FORMS_DAYS = 7;
 const DEX_REGIONS = { alola: ['Alola', 'Alolan'], galar: ['Galar', 'Galarian'], hisui: ['Hisui', 'Hisuian'], paldea: ['Paldea', 'Paldean'] };
+// deutsche Namen, die PokeAPI nicht hat (#89: sonst „Paldea-Tauros (Paldean Form (Combat Breed))“)
+const DEX_FORM_DE = { 'combat-breed': 'Gefechtsvariante', 'blaze-breed': 'Flammenvariante', 'aqua-breed': 'Flutenvariante' };
 
 /** CSV-Text -> Zeilen (Felder in Anführungszeichen dürfen Kommas und "" enthalten). */
 function csvRows_(text) {
@@ -6326,7 +6400,7 @@ function dexFormNames_(e, spDe, spEn) {
     const r = DEX_REGIONS[m[1]];
     const rest = fi.replace(m[1], '').replace(/^-+|-+$/g, '');
     const extra = rest ? ' (' + ((e.n.en && e.n.en.form) || rest) + ')' : '';
-    cde = r[0] + '-' + spDe + extra;
+    cde = r[0] + '-' + spDe + (DEX_FORM_DE[rest] ? ' (' + DEX_FORM_DE[rest] + ')' : extra);
     cen = r[1] + ' ' + spEn + extra;
   } else if (e.grp === 'gmax') {
     cde = 'Gigadynamax-' + spDe; cen = 'Gigantamax ' + spEn;
@@ -6451,14 +6525,23 @@ function dexFormIndex_(rows) {
           put(p[0] + de + l, r.token); put(p[1] + en + l, r.token);
           if (sp.megas === 1) { put(p[0] + de, r.token); put(p[1] + en, r.token); }
         });
-      } else if (r.grp === 'regional') {
-        const m = /(alola|galar|hisui|paldea)/.exec(r.key);
-        if (m) { put(DEX_REGIONS[m[1]][0] + de, r.token); put(DEX_REGIONS[m[1]][1] + en, r.token); }
       } else if (r.grp === 'gmax') {
         put('Gigadynamax-' + de, r.token); put('Gigantamax ' + en, r.token);
         sp.gmax.push(r.token);
       }
     });
+    // „Alola-Vulpix“ -> die Regionalform. Hat eine Art mehrere Formen einer Region (Paldea-Tauros, Galar-Flampivian),
+    // nennt der Kartenname sie nicht: dann die erste, also Gefechtsvariante bzw. Normalmodus (#89).
+    const reg = {};
+    sp.forms.filter(function (r) { return r.grp === 'regional'; })
+      .sort(function (a, b) { return Number(a.form) - Number(b.form); }).forEach(function (r) {
+        const m = /(alola|galar|hisui|paldea)/.exec(r.key);
+        if (!m) return;
+        [DEX_REGIONS[m[1]][0] + de, DEX_REGIONS[m[1]][1] + en].forEach(function (k) {
+          k = dexSquash_(k);
+          if (k && !reg[k]) { reg[k] = true; sp.keys[k] = r.token; }
+        });
+      });
   });
   return { byNr: byNr, byToken: byToken };
 }

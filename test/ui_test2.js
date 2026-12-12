@@ -247,7 +247,7 @@ function makeServer() {
 
 function seedCollection(S) {
   S.cards = {
-    'swsh3-025': { id: 'swsh3-025', name: 'Glurak', setName: 'Flammende Finsternis', setId: 'swsh3', setSymbol: SYM.swsh3, localId: '025', setSize: 189, baseVariant: 'normal', baseLabel: 'Normal', image: 'https://img/glurak', prices: { base: 1.5, reverse: 3, firstEdition: null }, canReverse: true },
+    'swsh3-025': { id: 'swsh3-025', name: 'Glurak', setName: 'Flammende Finsternis', setId: 'swsh3', setSymbol: SYM.swsh3, localId: '025', setSize: 189, baseVariant: 'normal', baseLabel: 'Normal', image: 'https://img/glurak', prices: { base: 1.5, reverse: 3, firstEdition: null, cosmic: 3 }, canReverse: true },
     'base1-15': { id: 'base1-15', name: 'Mew', setName: 'Basis-Set', setId: 'base1', localId: '15', setSize: 102, baseVariant: 'holo', baseLabel: 'Holo', image: 'https://img/mew', prices: { base: 30 } },
     'base1-8': { id: 'base1-8', name: 'Mew', setName: 'Basis-Set', setId: 'base1', localId: '8', setSize: 102, baseVariant: 'normal', baseLabel: 'Normal', image: 'https://img/mew8', prices: { base: 2 } }
   };
@@ -578,7 +578,11 @@ function boot(mode, opts) {
     $('cVersion').value = 'Snowflake';
     $('cOwnPrice').value = '1,50';
     E.pick($('cCond'), 'NM');
+    ok('Cosmic-Holo-Haken bei jeder Karte (#88)', !!$('cCosmic') && !$('cCosmic').checked);
+    $('cCosmic').checked = true; $('cCosmic').dispatchEvent(new E.win.Event('change'));
+    ok('Cosmic Holo: Holo-Preis mit Hinweis', /3,00.*Cosmic Holo.*kein eigener Cosmic-Holo-Preis/.test($('cPrice').textContent), $('cPrice').textContent);
     $('cReverse').checked = true; $('cReverse').dispatchEvent(new E.win.Event('change'));
+    ok('Reverse nimmt den Cosmic-Haken weg', !$('cCosmic').checked);
     $('fNumber').value = '25'; $('fSet').value = 'Flammende Finsternis'; // inzwischen getippt
     E.click($('cAdd'));
     ok('danach: der Treffer bleibt als Kachel (#53)', /1 Treffer – Karte antippen/.test($('addResults').textContent) && $('addResults').querySelectorAll('.tile').length === 1 && !$('cAdd'),
@@ -795,7 +799,7 @@ function boot(mode, opts) {
     ok('stage none: Knopf „Als freie Karte speichern“', !!fb);
     E.click(fb);
     ok('Formular: Name/Set/Nummer vorbelegt', $('frName').value === 'Unbekannt' && $('frSet').value === 'Ordner' && $('frNumber').value === '12');
-    ok('Formular: Variante Normal/Holo/Reverse Holo/1. Edition', [...$('frVariant').options].map(o => o.textContent).join('|') === 'Normal|Holo|Reverse Holo|1. Edition' && $('frVariant').value === 'normal');
+    ok('Formular: Variante Normal/Holo/Reverse Holo/1. Edition/Cosmic Holo', [...$('frVariant').options].map(o => o.textContent).join('|') === 'Normal|Holo|Reverse Holo|1. Edition|Cosmic Holo' && $('frVariant').value === 'normal');
     ok('Formular: Zustand, Sprache, Sonderversion, eigener Preis, keine Anzahl (#50)', !!($('frCond') && $('frLang') && $('frVersion') && $('frOwnPrice')) && !$('frQty') && $('frLang').value === 'DE');
     // Zurück und wieder hin
     E.click(E.btn($('addResults'), 'Zurück'));
@@ -1235,9 +1239,12 @@ function boot(mode, opts) {
     E.click(E.btn(E.erow(gi, 0), 'Bearbeiten'));
     ok('Varianten werden geladen', /Varianten werden geladen/.test($('ge' + gi).textContent) && J(E.calls('getCardDetail')[0].args) === J(['swsh3-025', 'de']));
     await E.respond('getCardDetail');
-    ok('Haken wie beim Hinzufügen: nur Reverse Holo, nicht gesetzt', !!$('eRev' + gi) && !$('eRev' + gi).checked && !$('eFirst' + gi), $('ge' + gi).innerHTML);
+    ok('Haken wie beim Hinzufügen: Reverse Holo und Cosmic Holo, nicht gesetzt', !!$('eRev' + gi) && !$('eRev' + gi).checked && !$('eFirst' + gi) &&
+      !!$('eCosmic' + gi) && !$('eCosmic' + gi).checked, $('ge' + gi).innerHTML);
     E.pick($('eCond' + gi), 'LP'); // Formular bleibt beim Neuzeichnen
+    $('eCosmic' + gi).checked = true; $('eCosmic' + gi).dispatchEvent(new E.win.Event('change', { bubbles: true }));
     $('eRev' + gi).checked = true; $('eRev' + gi).dispatchEvent(new E.win.Event('change', { bubbles: true }));
+    ok('Bearbeiten: Reverse nimmt den Cosmic-Haken weg', !$('eCosmic' + gi).checked);
     E.type($('eQty' + gi), '1');
     E.click(E.btn($('ge' + gi), 'Speichern'));
     const a = E.calls('editEntry')[0].args;
@@ -1593,16 +1600,23 @@ function boot(mode, opts) {
       E.btn($('updInfo'), 'Neue Version holen').disabled);
     E.S.updInfo.newCopy = { url: 'https://docs.google.com/spreadsheets/d/NEUNEU/edit', version: '1.1.0' };
     await E.respond('updateCopy');
-    const m = $('updMsg');
-    ok('angelegt: Meldung, Link, Schritte', m.querySelector('.msg.ok') && m.querySelector('a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]') &&
-      /Karten erfassen/.test(m.textContent) && /Jetzt übernehmen/.test(m.textContent) && /Neue Bereitstellung/.test(m.textContent) &&
-      /gelbe Leiste/.test(m.textContent) && /Zugriff erlauben/.test(m.textContent) && /tcgdex\.net/.test(m.textContent) && !E.btn($('updInfo'), 'Neue Version holen').disabled);
+    const newLink = '#paneUpd a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]';
+    const compact = () => {
+      const t = $('updInfo').textContent;
+      return /Neue Tabelle mit Version 1\.1\.0 ist angelegt/.test(t) && !!$('updInfo').querySelector('a.btn[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]') &&
+        /Karten erfassen/.test(t) && /Gelbe Leiste/.test(t) && /Jetzt übernehmen/.test(t) && /Handy-Seite/.test(t) && /Andere Tabelle wählen/.test(t) &&
+        !/Neu: Version|Zweiter Punkt|von Hand|Papierkorb/.test(t) && !E.btn($('updInfo'), 'Neue Version holen') && E.doc.querySelectorAll(newLink).length === 1;
+    };
+    ok('angelegt: gleich Link und Stichpunkte statt der Neuerungen, keine Meldung', compact() && $('updMsg').textContent === '', $('updInfo').innerHTML);
     ok('danach: getUpdateInfo neu', E.calls('getUpdateInfo').length === 1);
     await E.respond('getUpdateInfo');
-    ok('Bereich: Kopie schon angelegt, Link, kein Knopf für eine zweite', /schon angelegt/.test($('updInfo').textContent) && /Papierkorb/.test($('updInfo').textContent) &&
-      $('updInfo').querySelector('a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]') && !E.btn($('updInfo'), 'Noch einmal anlegen') && !E.btn($('updInfo'), 'Neue Version holen'));
-    ok('Schritte und Link nur einmal, Meldung bleibt', E.doc.querySelectorAll('#paneUpd ol.rel').length === 1 &&
-      E.doc.querySelectorAll('#paneUpd a[href="https://docs.google.com/spreadsheets/d/NEUNEU/edit"]').length === 1 && /liegt im selben Ordner/.test($('updMsg').textContent));
+    ok('nach dem Laden: dasselbe, Link nur einmal', compact() && $('updMsg').textContent === '');
+    // kennt der Bereich die neue Tabelle nicht (die Liste auf GitHub hinkt hinterher), stehen Link und Stichpunkte in der Meldung
+    E.S.updInfo.newCopy = null;
+    E.win.updCopyResult({ state: 'copied', url: 'https://docs.google.com/spreadsheets/d/NEU2/edit', version: '1.1.0' });
+    await E.respond('getUpdateInfo');
+    ok('Bereich ohne neue Tabelle: Link und Stichpunkte in der Meldung', !!$('updMsg').querySelector('.msg.ok a.btn[href="https://docs.google.com/spreadsheets/d/NEU2/edit"]') &&
+      /Jetzt übernehmen/.test($('updMsg').textContent) && !!E.btn($('updInfo'), 'Neue Version holen'));
     // Zustände
     const states = [
       [{ state: 'none', message: 'Du hast schon die neueste Version (1.1.0).' }, m => m.querySelector('.msg.ok') && /neueste/.test(m.textContent)],

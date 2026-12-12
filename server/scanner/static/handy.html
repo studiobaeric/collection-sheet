@@ -79,6 +79,8 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
 #blur { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); padding: 8px 14px; border-radius: 10px;
   background: rgba(0,0,0,.75); white-space: nowrap; pointer-events: none; display: none; }
 #file { display: none; }
+#blackBtn { position: absolute; left: 50%; top: 22%; transform: translateX(-50%); width: auto; margin: 0; padding: 8px 14px; background: rgba(0,0,0,.75); color: #fff; display: none; }
+#paused { position: absolute; inset: 0; margin: 0; border-radius: 0; background: rgba(0,0,0,.85); color: #fff; text-align: center; font-size: 20px; display: none; }
 
 /* Dialog über der Kamera */
 #sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; z-index: 5; }
@@ -150,7 +152,9 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
   <svg id="ovStill" class="ov"></svg>
   <div id="flash"></div>
   <div id="blur">Unscharf: ruhig halten oder etwas weiter weg</div>
+  <button id="blackBtn" onclick="togglePaint()">Kein Kamerabild? Hier tippen</button>
   <div id="nolive"><p id="noliveText"></p><button class="main" onclick="$('file').click()">Kamera-App öffnen</button></div>
+  <button id="paused" onclick="resumeCam()">Kamera pausiert, um Strom zu sparen.<br>Tippen zum Weitermachen</button>
   <div id="top" class="bar">
     <button onclick="leaveCam()" aria-label="Zurück">‹</button>
     <div class="title" id="camTitle"></div>
@@ -217,13 +221,16 @@ const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&':
 const MIN_SIDE = 1920;       // darunter liest der Scanner kleine Nummern schlecht (#70: rot anzeigen)
 const HOLD_MS = 1000;        // so lange muss das Bild ruhig sein, bevor der Scanner selbst auslöst
 const CHECK_MS = 2000;       // so lange zeigt die Seite das Foto mit den gefundenen Karten
-const RES = { width: { ideal: 4096 }, height: { ideal: 3072 } };
-const VIDEO = Object.assign({ facingMode: { ideal: 'environment' } }, RES);
+const RES = { width: { ideal: 4096 }, height: { ideal: 3072 } };   // fürs Foto
+const LIVE = { width: { ideal: 1920 }, height: { ideal: 1440 } };  // Livebild: volle Auflösung kostet viel Strom (#85)
+const VIDEO = Object.assign({ facingMode: { ideal: 'environment' } }, LIVE);
+const IDLE_MS = 2 * 60 * 1000; // so lange ohne Foto und ohne Bewegung im Bild, dann pausiert die Kamera (#85)
+const PAINT_KEY = 'kartenscanner-malen';  // dieses Handy zeigt das <video> schwarz: Bild selbst malen (#70, #85)
 const CAM_KEY = 'kartenscanner-kamera';  // am Handy gewählte Rückkamera (#79)
 
 const st = { view: 'start', info: null, lauf: null, status: null, auto: true, target: null, thumbs: {}, stream: null,
   busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [] };
-const live = { quads: [], prev: null, since: 0, armed: true, shotSig: null, sig: null, timer: null };
+const live = { quads: [], prev: null, since: 0, armed: true, shotSig: null, sig: null, timer: null, active: 0, idleSig: null };
 
 // ---------------------------------------------------------------- Verbindung zum PC
 
@@ -365,25 +372,39 @@ async function startCam() {
   }
   if (st.view !== 'cam') return stopCam();
   $('nolive').style.display = 'none';
+  $('paused').style.display = 'none';
   $('camBtn').style.display = st.cams.length > 1 ? '' : 'none';
   const v = $('video');
   v.srcObject = st.stream;
   try { await v.play(); } catch (e) { /* startet beim ersten Tippen */ }
-  paintLoop();
+  st.gen = (st.gen || 0) + 1;  // alte Mal- und Vorschauschleifen enden
+  const paint = !!localStorage.getItem(PAINT_KEY);
+  if (paint) paintLoop();
+  // kein Weg zu erkennen, ob das Handy das <video> schwarz lässt: nach dem Start kurz fragen, im Malmodus den Weg zurück zeigen
+  $('blackBtn').textContent = paint ? 'Kamerabild normal zeigen' : 'Kein Kamerabild? Hier tippen';
+  $('blackBtn').style.display = 'block';
+  setTimeout(() => { $('blackBtn').style.display = 'none'; }, 8000);
   st.track = st.stream.getVideoTracks()[0];
-  try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. RES mit, sonst gilt die Auflösung nicht mehr
+  try {  // Dauerfokus, wo die Kamera ihn kann: stellt beim Umblättern selbst neu scharf. LIVE mit, sonst gilt die Auflösung nicht mehr
     const fm = st.track.getCapabilities ? st.track.getCapabilities().focusMode : null;
-    if (fm && fm.includes('continuous')) await st.track.applyConstraints(Object.assign({ advanced: [{ focusMode: 'continuous' }] }, RES));
+    if (fm && fm.includes('continuous')) await st.track.applyConstraints(Object.assign({ advanced: [{ focusMode: 'continuous' }] }, LIVE));
   } catch (e) { /* dann eben der Fokus, den die Kamera von sich aus hat */ }
   st.ic = window.ImageCapture ? new ImageCapture(st.track) : null;
+  st.photo = null;
   showRes(null);
   if (st.ic) {
     try {
       const cap = await st.ic.getPhotoCapabilities();
-      if (cap.imageWidth && cap.imageWidth.max) showRes([cap.imageWidth.max, cap.imageHeight.max]);
+      if (cap.imageWidth && cap.imageWidth.max) st.photo = { imageWidth: cap.imageWidth.max, imageHeight: cap.imageHeight.max };
     } catch (e) { st.ic = null; }
   }
+  if (!st.photo) {  // ohne ImageCapture (iPhone): das Foto kommt aus dem Video, das dafür kurz auf volle Auflösung geht
+    const c = st.track.getCapabilities ? st.track.getCapabilities() : {};
+    if (c.width && c.width.max) st.photo = { imageWidth: c.width.max, imageHeight: c.height.max };
+  }
+  if (st.photo) showRes([st.photo.imageWidth, st.photo.imageHeight]);
   keepAwake();
+  live.active = Date.now();
   live.since = 0;
   live.armed = true;
   previewLoop();
@@ -392,7 +413,7 @@ async function startCam() {
 /** Rückkamera öffnen: die am Handy gewählte, sonst die Hauptkamera. Fragt man nur nach Rückkamera und hoher Auflösung,
  *  nimmt Chrome bei mehreren Rückkameras gern die Weitwinkelkamera (#79). */
 async function openCam() {
-  const open = (id) => navigator.mediaDevices.getUserMedia({ audio: false, video: id ? Object.assign({ deviceId: { exact: id } }, RES) : VIDEO });
+  const open = (id) => navigator.mediaDevices.getUserMedia({ audio: false, video: id ? Object.assign({ deviceId: { exact: id } }, LIVE) : VIDEO });
   const saved = localStorage.getItem(CAM_KEY);
   let s = saved ? await open(saved).catch(() => localStorage.removeItem(CAM_KEY)) : null;
   if (s) { st.cams = await backCams(); return s; }
@@ -424,21 +445,71 @@ async function nextCam() {
   if (cams.length < 2 || !st.track) return;
   const next = cams[(cams.findIndex((d) => d.deviceId === st.track.getSettings().deviceId) + 1) % cams.length];
   localStorage.setItem(CAM_KEY, next.deviceId);
-  st.stream.getTracks().forEach((t) => t.stop());
-  st.stream = null;
+  stopStream();  // auch in der Pause: startCam nimmt die Pause-Fläche weg
   await startCam();
   renderStrip();
   alertMsg('Kamera ' + (cams.indexOf(next) + 1) + ' von ' + cams.length + ': ' + next.label);
 }
 
-function stopCam() {
-  clearInterval(st.poll);
+/** Foto in voller Auflösung: mit ImageCapture direkt, sonst das Video kurz hochschalten und ein Bild daraus nehmen.
+ *  Nur Auflösung umstellen: Chrome übergeht Breite und Höhe, wenn in derselben Vorgabe der Fokus steht */
+async function fullPhoto(v) {
+  if (st.ic) {
+    try { return await st.ic.takePhoto(st.photo || undefined); } catch (e) { st.ic = null; }
+  }
+  const small = v.videoWidth;
+  if (!st.photo || st.photo.imageWidth <= Math.max(small, v.videoHeight)) return jpeg(grab(v, 0), 0.92);  // läuft schon voll
+  try {
+    await st.track.applyConstraints(RES);
+    await new Promise((ok) => {  // warten, bis das große Bild da ist (höchstens 1,5 s), dann kurz Fokus und Belichtung nachziehen lassen
+      const t0 = Date.now();
+      (function wait() { if (v.videoWidth !== small) setTimeout(ok, 300); else if (Date.now() - t0 > 1500) ok(); else setTimeout(wait, 30); })();
+    });
+  } catch (e) { /* geht nicht: dann eben das Livebild */ }
+  const c = grab(v, 0);
+  st.track.applyConstraints(LIVE).catch(() => {});
+  return jpeg(c, 0.92);
+}
+
+/** Knopf nach dem Kamerastart: Malmodus an (das Handy zeigt das <video> schwarz) oder wieder aus. Das Handy merkt es sich */
+function togglePaint() {
+  const on = !localStorage.getItem(PAINT_KEY);
+  if (on) localStorage.setItem(PAINT_KEY, '1'); else localStorage.removeItem(PAINT_KEY);
+  $('blackBtn').style.display = 'none';
+  st.gen = (st.gen || 0) + 1;
+  $('screen').width = 0;  // ohne Malen zeigt sich wieder das <video>
+  if (on) paintLoop();
+  previewLoop();
+}
+
+/** Lange nichts passiert: Kamera aus, Bildschirm darf ausgehen. Anfragen vom PC wecken sie wieder (refresh) */
+function pauseCam() {
+  stopStream();
+  $('paused').style.display = 'block';
+}
+
+async function resumeCam() {
+  if (st.view !== 'cam' || st.stream || $('paused').style.display !== 'block') return;
+  $('paused').style.display = 'none';
+  await startCam();
+  renderStrip();
+}
+
+function stopStream() {
   clearTimeout(live.timer);
   if (st.stream) st.stream.getTracks().forEach((t) => t.stop());
   st.stream = null;
   $('screen').width = 0;  // kein altes Bild, wenn die Kamera wieder aufgeht
   $('blur').style.display = 'none';
+  $('blackBtn').style.display = 'none';
+  ring(0);
   if (st.lock) { st.lock.release().catch(() => {}); st.lock = null; }
+}
+
+function stopCam() {
+  clearInterval(st.poll);
+  stopStream();
+  $('paused').style.display = 'none';
 }
 
 function noLive(text) {
@@ -449,6 +520,7 @@ function noLive(text) {
 }
 
 async function keepAwake() {
+  if (!st.stream) return;  // pausiert: Bildschirm darf ausgehen
   try { if (navigator.wakeLock && !st.lock) st.lock = await navigator.wakeLock.request('screen'); } catch (e) { /* egal */ }
 }
 document.addEventListener('visibilitychange', () => {
@@ -470,9 +542,10 @@ function showRes(wh) {
 
 /** Kamerabild selbst auf die Fläche zeichnen: Auf manchen Handys bleibt das <video> schwarz, obwohl Bilder ankommen
  *  (die Vorschau ans PC holt sie genauso aus dem Video). Höchstens 30-mal pro Sekunde (so oft liefert die Kamera) und in
- *  höchstens 1,5-facher Pixeldichte: Jedes Malen kostet Rechenzeit, die der Vorschau fehlt (#74) */
+ *  höchstens 1,5-facher Pixeldichte: Jedes Malen kostet Rechenzeit, die der Vorschau fehlt (#74). Nur auf
+ *  Handys, auf denen „Kein Kamerabild?“ getippt wurde: sonst zeigt das <video> selbst, das spart Strom (#85) */
 function paintLoop() {
-  const gen = st.gen = (st.gen || 0) + 1;
+  const gen = st.gen;
   const v = $('video'), c = $('screen'), g = c.getContext('2d');
   let last = -1e9;
   (function paint(t) {
@@ -494,13 +567,15 @@ tiny.width = 16; tiny.height = 12;
 /** Vorschaubild ans PC schicken, Umrisse zeigen, bei ruhigem Bild selbst auslösen */
 async function previewLoop() {
   clearTimeout(live.timer);
-  const gen = st.gen;  // neuer Kamerastart (paintLoop zählt hoch): diese Schleife endet
+  const gen = st.gen;  // neuer Kamerastart zählt hoch: diese Schleife endet
   if (!st.stream || st.view !== 'cam') return;
   const v = $('video');
+  if (!st.shooting && Date.now() - live.active > IDLE_MS) return pauseCam();
   if (v.videoWidth && !st.checking && !st.shooting && !document.hidden) {
     try {
       if (!$('res').textContent) showRes(null);
       live.sig = signature(grab(v, 640, preview));
+      if (sigDiff(live.sig, live.idleSig) > 14) { live.idleSig = live.sig; live.active = Date.now(); }  // Bewegung im Bild
       const res = await apiRaw('vorschau', jpegNow(preview, 0.6));
       onQuads(res);
     } catch (e) { /* die nächste Vorschau versucht es wieder */ }
@@ -596,15 +671,17 @@ function toggleAuto() {
 
 async function shoot() {
   if (st.shooting || st.checking) return;
+  if ($('paused').style.display === 'block') return resumeCam();  // Auslöser in der Pause: erst die Kamera wecken
   const v = $('video');
   if (!st.stream || !v.videoWidth) { $('file').click(); return; }
   st.shooting = true;
+  live.active = Date.now();
   ring(0);
   $('flash').style.opacity = '0.8';
   setTimeout(() => { $('flash').style.opacity = '0'; }, 120);
   let blob;
   try {
-    blob = st.ic ? await st.ic.takePhoto().catch(() => { st.ic = null; return jpeg(grab(v, 0), 0.92); }) : await jpeg(grab(v, 0), 0.92);
+    blob = await fullPhoto(v);
   } catch (e) {
     st.shooting = false;
     alertMsg('Foto ging nicht: ' + e.message, true);
@@ -738,7 +815,7 @@ async function refresh() {
     const s = await api('status', { lauf: id });
     if (!st.lauf || st.lauf.id !== id) return;  // inzwischen in einen anderen Scan gewechselt
     st.status = s;
-    newReqs(s.anfragen.concat(s.andere || []));
+    if (newReqs(s.anfragen.concat(s.andere || [])).length) resumeCam();  // pausierte Kamera wieder an
     renderStrip();
     renderReqs();
   } catch (e) {
@@ -773,7 +850,7 @@ function renderReqs() {
 
 function takeReq(i) {
   const r = st.reqList[i];
-  if (r && r.lauf) enterRun(r.lauf, r); else if (r) setTarget(r);
+  if (r && r.lauf) enterRun(r.lauf, r); else if (r) { setTarget(r); resumeCam(); }
 }
 
 /** Neue Anfragen merken (das Handy brummt kurz) -> die neuen */

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- ==========================================================================
-     Pokémon-Sammlung · Version 1.3.3
+     Pokémon-Sammlung · Version 1.3.4
      https://github.com/studiobaeric/collection-sheet
      ========================================================================== -->
 <html>
@@ -23,6 +23,7 @@
   .row > * { flex: 1; min-width: 0; }
   .btn { padding: 10px 14px; font-size: 15px; border-radius: 6px; border: 1px solid var(--line); background: #fff; cursor: pointer; min-height: 44px; }
   .btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+  a.btn { display: flex; align-items: center; justify-content: center; text-decoration: none; }
   .btn.small { min-height: 44px; min-width: 44px; padding: 6px 10px; font-weight: 600; }
   .btn:disabled { opacity: .35; cursor: default; }
   .actions { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
@@ -257,12 +258,12 @@
 
 <script>
 var MODE = '<?!= mode ?>'; // 'sidebar' oder 'web', kommt vom Server (Vorlage)
-var UI_FILE_VERSION = '1.3.3'; // Version dieser Datei, verglichen mit den anderen (#35); tools/release.js schreibt sie
+var UI_FILE_VERSION = '1.3.4'; // Version dieser Datei, verglichen mit den anderen (#35); tools/release.js schreibt sie
 var START = '<?!= typeof start === "string" ? start : "" ?>'; // erster Bereich: '', 'upd', 'takeover' (Menü Updates) oder 'import' (Dashboard)
 var PLACEHOLDER = 'data:image/svg+xml;utf8,' + encodeURIComponent(
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 245 342"><rect width="245" height="342" rx="12" fill="#e8eaed"/>' +
   '<text x="122" y="178" font-size="24" text-anchor="middle" fill="#80868b" font-family="Arial">kein Bild</text></svg>');
-var VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition' };
+var VARIANT_LABELS = { normal: 'Normal', holo: 'Holo', reverse: 'Reverse Holo', firstEdition: '1. Edition', cosmic: 'Cosmic Holo' };
 var CONDITIONS = ['', 'MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
 var CONDITION_LABELS = { MT: 'Mint – perfekt', NM: 'Near Mint – fast perfekt', EX: 'Excellent – leichte Spuren', GD: 'Good – sichtbare Spuren', LP: 'Light Played – leicht bespielt', PL: 'Played – stark bespielt', PO: 'Poor – beschädigt' };
 // Kartensprachen [{code, label}], wird von getUiConfig() überschrieben
@@ -781,6 +782,8 @@ function renderConfirm(c, notes) {
   }
   if (c.canReverse) html += '<label class="check"><input type="checkbox" id="cReverse" onchange="variantChanged(\'reverse\')"> Reverse Holo</label>';
   if (c.canFirstEdition) html += '<label class="check"><input type="checkbox" id="cFirst" onchange="variantChanged(\'first\')"> 1. Edition</label>';
+  // Cosmic Holo kennt tcgdex nicht (#88): bei jeder Karte
+  html += '<label class="check"><input type="checkbox" id="cCosmic" onchange="variantChanged(\'cosmic\')"> Cosmic Holo</label>';
   // ohne Anzahl (#50): jedes Hinzufügen ist ein Exemplar mit eigenem Zustand und eigener Sprache
   html += '<div class="row"><div><label for="cCond">Zustand</label><select id="cCond">' + condOptions('') + '</select></div>' +
     '<div><label for="cLang">Sprache</label><select id="cLang">' + langOptions('DE') + '</select></div></div>' +
@@ -792,26 +795,30 @@ function renderConfirm(c, notes) {
   $('addResults').innerHTML = html;
   if (cp && cp.variant === 'reverse' && $('cReverse')) $('cReverse').checked = true;
   else if (cp && cp.variant === 'firstEdition' && $('cFirst')) $('cFirst').checked = true;
+  else if (cp && cp.variant === 'cosmic') $('cCosmic').checked = true;
   updatePrice();
 }
 
 function chosenVariant() {
   if ($('cReverse') && $('cReverse').checked) return 'reverse';
   if ($('cFirst') && $('cFirst').checked) return 'firstEdition';
+  if ($('cCosmic') && $('cCosmic').checked) return 'cosmic';
   return 'base';
 }
 
+/** Die Haken der Varianten schließen sich aus */
 function variantChanged(which) {
-  if (which === 'reverse' && $('cReverse').checked && $('cFirst')) $('cFirst').checked = false;
-  if (which === 'first' && $('cFirst').checked && $('cReverse')) $('cReverse').checked = false;
+  var ids = { reverse: 'cReverse', first: 'cFirst', cosmic: 'cCosmic' };
+  if ($(ids[which]).checked) Object.keys(ids).forEach(function (k) { if (k !== which && $(ids[k])) $(ids[k]).checked = false; });
   updatePrice();
 }
 
 function updatePrice() {
   var c = state.current, v = chosenVariant();
-  var p = c.prices ? (v === 'reverse' ? c.prices.reverse : v === 'firstEdition' ? c.prices.firstEdition : c.prices.base) : null;
+  var p = c.prices ? c.prices[v] : null;
   var label = v === 'base' ? c.baseLabel : VARIANT_LABELS[v];
   $('cPrice').textContent = 'Trend: ' + eur(p) + ' (' + label + ')' + (v === 'firstEdition' && p != null ? ' – kein eigener 1.-Edition-Preis' : '') +
+    (v === 'cosmic' && p != null ? ' – kein eigener Cosmic-Holo-Preis' : '') +
     (c.priceUpdated ? ', Stand ' + c.priceUpdated : '');
 }
 
@@ -1596,17 +1603,17 @@ function openEdit(i, j) {
   }
 }
 
-/** Variante im Bearbeiten: freie Karte ihr Code, sonst 'reverse' | 'firstEdition' | 'base' (Haken wie beim Hinzufügen) */
+/** Variante im Bearbeiten: freie Karte ihr Code, sonst 'reverse' | 'firstEdition' | 'cosmic' | 'base' (Haken wie beim Hinzufügen) */
 function editVariantOf(g) {
   if (g.isFree) return g.variant || 'normal';
-  return g.variant === 'reverse' || g.variant === 'firstEdition' ? g.variant : 'base';
+  return g.variant === 'reverse' || g.variant === 'firstEdition' || g.variant === 'cosmic' ? g.variant : 'base';
 }
 function editVariantPick(i, which, on) {
   var g = state.groups[i];
   if (!g || !g.edit) return;
   g.edit.variant = on ? which : 'base';
-  var other = $(which === 'reverse' ? 'eFirst' + i : 'eRev' + i);
-  if (on && other) other.checked = false; // schließen sich aus wie beim Hinzufügen
+  var ids = { reverse: 'eRev', firstEdition: 'eFirst', cosmic: 'eCosmic' };
+  if (on) Object.keys(ids).forEach(function (k) { if (k !== which && $(ids[k] + i)) $(ids[k] + i).checked = false; }); // schließen sich aus wie beim Hinzufügen
 }
 /** Haken bzw. Auswahl für die Variante im Bearbeiten */
 function editVariantHtml(g, i) {
@@ -1624,6 +1631,7 @@ function editVariantHtml(g, i) {
   if (c.canFirstEdition || e.variant === 'firstEdition') {
     html += '<label class="check"><input type="checkbox" id="eFirst' + i + '"' + (e.variant === 'firstEdition' ? ' checked' : '') + ' onchange="editVariantPick(' + i + ',\'firstEdition\',this.checked)"> 1. Edition</label>';
   }
+  html += '<label class="check"><input type="checkbox" id="eCosmic' + i + '"' + (e.variant === 'cosmic' ? ' checked' : '') + ' onchange="editVariantPick(' + i + ',\'cosmic\',this.checked)"> Cosmic Holo</label>';
   return html;
 }
 /** Feld „Form“ je Pokémon der Karte mit Formen (#55) */
@@ -1818,7 +1826,7 @@ function sendPrice(g, price) {
 
 // Freie Karte mit tcgdex-Karte verknüpfen
 /** Variante der freien Karte übernehmen; Normal heißt: Grundvariante der tcgdex-Karte (z. B. Holo bei alten Holos) */
-function linkVariant(g) { return g.variant === 'reverse' || g.variant === 'firstEdition' || g.variant === 'holo' ? g.variant : 'base'; }
+function linkVariant(g) { return g.variant === 'reverse' || g.variant === 'firstEdition' || g.variant === 'holo' || g.variant === 'cosmic' ? g.variant : 'base'; }
 
 function openLink(i) {
   var g = state.groups[i];
@@ -2405,13 +2413,14 @@ var UPD_IMAGE_HINT = 'Zeigt Google oben eine gelbe Leiste „Einige Formeln erfo
   'auf Zugriff erlauben klicken. Gemeint sind die Kartenbilder, die Tabelle lädt sie von tcgdex.net. Dabei geht nur die Bildadresse der Karte an tcgdex, ' +
   'deine Sammlung bleibt in der Tabelle. Ohne Freigabe fehlen die Kartenbilder.';
 
-/** Was nach „Neue Version holen“ in der neuen Tabelle zu tun ist. */
+/** Was nach „Neue Version holen“ in der neuen Tabelle zu tun ist: nur Link und Stichpunkte. */
 function updSteps(url) {
-  return '<ol class="rel"><li>' + (url ? updLink(url, 'Neue Tabelle öffnen') : 'Die neue Tabelle öffnen') + '.</li>' +
-    '<li>Dort auf Pokémon > Karten erfassen klicken und den Zugriff erlauben. Google fragt bei jeder neuen Tabelle einmal.</li>' +
-    '<li>' + UPD_IMAGE_HINT + '</li>' +
-    '<li>Die Seitenleiste bietet dir die Übernahme an: Jetzt übernehmen. Danach ist diese Tabelle stillgelegt.</li>' +
-    '<li>Nutzt du die Handy-Seite: In der neuen Tabelle neu bereitstellen (Erweiterungen > Apps Script > Bereitstellen > Neue Bereitstellung > Web-App). Den Link dann in der neuen Tabelle unter Pokémon > Web-App-Link anzeigen einfügen und am Handy als Lesezeichen speichern.</li></ol>';
+  return '<div class="actions"><a class="btn primary" target="_blank" href="' + esc(url) + '">Neue Tabelle öffnen</a></div>' +
+    '<ul class="rel"><li>Dort Pokémon > Karten erfassen, Zugriff erlauben</li>' +
+    '<li>Gelbe Leiste von Google: Zugriff erlauben (für die Kartenbilder)</li>' +
+    '<li>„Jetzt übernehmen“, danach ist diese Tabelle stillgelegt</li>' +
+    '<li>Handy-Seite: in der neuen Tabelle neu bereitstellen</li>' +
+    '<li>Kartenscanner: am PC „Andere Tabelle wählen“</li></ul>';
 }
 
 function updRender() {
@@ -2427,6 +2436,9 @@ function updRender() {
   if (i.outdated) h += '<div class="msg warn">' + updOutdatedText() + '</div>';
   if (i.error) {
     h += '<div class="msg err">Prüfen ging nicht: ' + esc(i.error) + '</div>';
+  } else if (i.available && MODE === 'sidebar' && i.newCopy) {
+    // die neue Tabelle steht schon: statt Neuerungen nur noch, wie es weitergeht
+    h += '<div class="box"><h3>Neue Tabelle mit Version ' + esc(i.newCopy.version) + ' ist angelegt</h3>' + updSteps(i.newCopy.url) + '</div>';
   } else if (i.available) {
     h += '<div class="box"><h3>Neu: Version ' + esc(i.available) + '</h3>';
     (i.newer || []).forEach(function (r) {
@@ -2435,9 +2447,6 @@ function updRender() {
     });
     if (MODE !== 'sidebar') {
       h += '<div class="hint">Die neue Version holst du am Computer: Tabelle öffnen, dann Pokémon > Updates > Nach Updates suchen.</div>';
-    } else if (i.newCopy) {
-      h += '<div class="notes">Die neue Tabelle für Version ' + esc(i.newCopy.version) + ' ist schon angelegt. So geht es weiter:</div>' + updSteps(i.newCopy.url) +
-        '<div class="hint">Hast du sie gelöscht (Papierkorb), kannst du hier danach eine neue anlegen.</div>';
     } else if (i.templateUrl) {
       if (i.copyVersion && i.copyVersion !== i.available) {
         h += '<div class="hint">Für Version ' + esc(i.available) + ' gibt es noch keine Vorlage zum Kopieren. „Neue Version holen“ legt Version ' + esc(i.copyVersion) + ' an.</div>';
@@ -2447,7 +2456,7 @@ function updRender() {
     } else {
       h += '<div class="hint">Für diese Version gibt es noch keine Vorlage zum Kopieren.' + (i.guideUrl ? ' Du kannst sie ' + updLink(i.guideUrl, 'von Hand einfügen') + '.' : '') + '</div>';
     }
-    if (MODE === 'sidebar' && i.guideUrl && (i.newCopy || i.templateUrl)) {
+    if (MODE === 'sidebar' && i.guideUrl && i.templateUrl) {
       h += '<div class="hint">Oder ' + updLink(i.guideUrl, 'von Hand aktualisieren') + ': Dann bleiben Tabelle und Handy-Link gleich, du fügst den Code aber selbst ein.</div>';
     }
     h += '</div>';
@@ -2488,9 +2497,12 @@ function updCopy() {
 
 function updCopyResult(r) {
   if (r.state === 'copied') {
-    setMsg('updMsg', esc(r.message) + updSteps(r.url), 'ok');
-    // der Bereich darüber zeigt die Schritte gleich selbst („schon angelegt“): hier dann nur die Meldung
-    updLoad(false).then(function (info) { if (!updBusy && info && info.newCopy && info.newCopy.url === r.url) setMsg('updMsg', esc(r.message), 'ok'); });
+    // statt der Neuerungen gleich Link und Stichpunkte; kennt der Bereich die neue Tabelle nicht, stehen sie hier
+    var shown = function (info) { return !!(info && info.available && info.newCopy && info.newCopy.url === r.url); };
+    if (UPD && UPD.available) UPD.newCopy = { url: r.url, version: r.version };
+    updRender();
+    setMsg('updMsg', shown(UPD) ? '' : updSteps(r.url), 'ok');
+    updLoad(false).then(function (info) { if (!updBusy) setMsg('updMsg', shown(info || UPD) ? '' : updSteps(r.url), 'ok'); });
   } else if (r.state === 'none') {
     setMsg('updMsg', esc(r.message), 'ok');
     // die Liste auf GitHub hat sich geändert: Leiste und Bereich neu zeichnen; sagt der Bereich dasselbe, Meldung weg

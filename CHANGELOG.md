@@ -7,6 +7,19 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Oben einen Abschnitt `## [1.2.0]` anlegen, ohne Datum. Das Datum trägt `tools/release.js` beim Release ein.
 - Je Neuerung ein kurzer Stichpunkt (höchstens 70 Zeichen, kein ganzer Satz), aus Sicht der Nutzer, als einfacher Text ohne Markdown (die Tabellen zeigen ihn so, wie er hier steht) und ohne Punkt am Ende. Details gehören in die Anleitung, nicht hierher.
 
+## [1.3.4] – 2026-12-10
+
+- Handy-Scanseite braucht deutlich weniger Strom
+- Kamera am Handy pausiert nach 2 Minuten ohne Bewegung
+- „Kein Kamerabild?“ am Handy schaltet auf Ersatzanzeige und zurück
+- Neue Tabelle aus „Neue Version holen“ ist schneller eingerichtet
+- Übernahme baut die Sammlung nicht mehr neu auf
+- Nach „Neue Version holen“ nur noch Link und kurze Schritte
+- Kartenscanner bucht Seiten schneller ins Sheet
+- Kartenscanner-Anfragen kosten im Sheet weniger Skriptzeit
+- Variante Cosmic Holo im Kartenscanner und in der Seitenleiste
+- Paldea-Tauros und Galar-Flampivian zählen zur Regionalform
+
 ## [1.3.3] – 2026-12-09
 
 - Kartenscanner meldet sich mit Google an, ohne Bereitstellung

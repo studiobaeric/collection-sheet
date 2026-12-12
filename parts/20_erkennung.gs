@@ -114,7 +114,7 @@ function erUtf8Len_(s) {
 function erVariantCode_(x) {
   const s = erText_(x).toLowerCase();
   if (!s) return '';
-  const codes = ['normal', 'holo', 'reverse', 'firstEdition'];
+  const codes = Object.keys(VARIANT_LABELS);
   for (let i = 0; i < codes.length; i++) {
     if (codes[i].toLowerCase() === s || String(VARIANT_LABELS[codes[i]]).toLowerCase() === s) return codes[i];
   }

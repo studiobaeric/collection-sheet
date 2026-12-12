@@ -34,6 +34,8 @@ EINGANG = 'Kartenscanner-Eingang'
 STUECK = 40000      # eine Zelle fasst 50.000 Zeichen
 WARTEN_AB = 20      # Sekunden: danach zeigt die PC-Seite „Wartet aufs Sheet …“
 ZEITLIMIT = 420     # das 5-Minuten-Netz im Sheet plus die Antwort selbst
+NACHSEHEN = 2.0     # Sekunden: höchstens so lange liegt eine fertige Antwort ungelesen (#86; 60 Lesezugriffe/Minute erlaubt)
+VERALTET = 'Die Sammlung hat sich inzwischen geändert'  # Anfang von SCANNER_STALE in src/Code.gs
 CLIENT_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'google_client.json')
 ALT = 'Diese Tabelle hat kein Blatt „%s“: Sie hat eine Version vor 1.3.3, oder „Karten erfassen“ lief dort noch nie. ' \
       'Bitte in der Tabelle Pokémon > Karten erfassen öffnen, dann hier „Neu laden“.' % EINGANG
@@ -220,7 +222,7 @@ class Tabelle:
         try:
             while True:
                 self.sleep(pause)
-                pause = min(pause * 1.5, 5.0)
+                pause = min(pause * 1.25, NACHSEHEN)
                 if not lang and time.time() - start > WARTEN_AB:
                     lang = True
                     with self.lock:

@@ -346,6 +346,13 @@ t.section('editEntry: Variante (#54)');
   t.throws('Variante, die die Karte nicht hat', () => env.uiCall('editEntry', a.eid, { variant: 'firstEdition' }), /nicht als 1\. Edition/);
   t.throws('unbekannte Variante', () => env.uiCall('editEntry', a.eid, { variant: 'gold' }), /Unbekannte Variante/);
   ok('nichts geändert nach Fehler', env.data().length === 1 && env.data()[0].variant === 'normal');
+  // Cosmic Holo (#88): tcgdex kennt die Variante nicht, sie geht trotzdem; Preis wie Reverse (trend-holo)
+  r = env.uiCall('editEntry', a.eid, { variant: 'cosmic' }, 1);
+  const cos = env.data().find(x => x.eid === r.eid);
+  ok('Teil wechselt zu Cosmic Holo, Holo-Trend', r.gkey === 'swsh3-025|cosmic|' && cos.variant === 'cosmic' && cos.price === 3.25 &&
+    groupBy(env, 'swsh3-025|cosmic|')['Variante Anzeige'] === 'Cosmic Holo', [r, cos]);
+  r = env.uiCall('editEntry', cos.eid, { variant: 'normal' });
+  ok('Cosmic Holo zurück zur Grundvariante', env.data().length === 1 && env.data()[0].variant === 'normal' && env.data()[0].count === 3);
   const f = env.uiCall('addFreeCard', { name: 'Testkarte', setName: 'Promo', number: '7', qty: 1 });
   r = env.uiCall('editEntry', f.eid, { variant: 'holo' });
   ok('freie Karte: beliebige Variante', env.data().find(x => x.eid === r.eid).variant === 'holo' && /\|holo\|$/.test(r.gkey), r);

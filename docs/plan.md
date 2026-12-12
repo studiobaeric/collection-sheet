@@ -72,7 +72,7 @@ Jede Zeile im Blatt Daten ist ein Eintrag aus Karte, Variante und Zustand, ident
 | Name | Deutscher Kartenname; beim Ersatz der eingegebene deutsche Name |
 | Name englisch | Nur beim Ersatz gefüllt |
 | Quelle | `de` oder `en-Ersatz` |
-| Variante | `normal`, `holo`, `reverse` oder `firstEdition` |
+| Variante | `normal`, `holo`, `reverse`, `firstEdition` oder `cosmic` |
 | Zustand | Leer (unbekannt) oder MT, NM, EX, GD, LP, PL, PO wie bei Cardmarket |
 | Anzahl | Ganze Zahl ab 0 |
 | Trendpreis (EUR) | Cardmarket Trend passend zur Variante |
@@ -87,7 +87,7 @@ Jede Zeile im Blatt Daten ist ein Eintrag aus Karte, Variante und Zustand, ident
 Regeln für die Variante:
 
 - Basisvariante ist `holo`, wenn tcgdex `holo` aber kein `normal` meldet (Holo-Rare), sonst `normal`; hat eine Karte keins von beiden, die erste vorhandene.
-- Die Checkbox Reverse Holo erscheint nur bei `variants.reverse`, die Checkbox 1. Edition nur bei `variants.firstEdition`. Beide schließen sich gegenseitig aus.
+- Die Checkbox Reverse Holo erscheint nur bei `variants.reverse`, die Checkbox 1. Edition nur bei `variants.firstEdition`. Die Checkbox Cosmic Holo erscheint bei jeder Karte, weil tcgdex die Variante nicht kennt (#88). Die Checkboxen schließen sich gegenseitig aus.
 - Der Zustand beeinflusst den Preis nicht, weil tcgdex keinen Preis je Zustand liefert.
 
 ## Ablauf Hinzufügen
@@ -137,6 +137,7 @@ Der Preis ist der Cardmarket-Trend in Euro aus `pricing.cardmarket`, den tcgdex 
 | holo (Holo-Rare) | `trend` |
 | reverse | `trend-holo` |
 | firstEdition | `trend`, mit Hinweis, dass es kein eigener 1.-Edition-Preis ist |
+| cosmic (Cosmic Holo) | `trend-holo`, sonst `trend`, mit Hinweis, dass es kein eigener Cosmic-Holo-Preis ist |
 
 - Fehlt `pricing` oder das Feld, bleibt der Preis leer, der Wert zählt als 0 und die Ansicht zeigt „kein Preis".
 - Zeitplan: Zeit-Trigger täglich zwischen 3 und 4 Uhr, dazu der Menüpunkt Preise jetzt aktualisieren.

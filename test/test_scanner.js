@@ -47,11 +47,11 @@ const sh0 = inbox.getLastRow();
 inbox.appendRow(['rTeil', 'anfrage', 1, 2, Date.now(), '~{"aktion":']);
 c.kartenscannerEingang();
 ok('unvollständige Anfrage wartet', inbox.getDataRange().getValues().filter(r => r[0] === 'rTeil').length === 1 && inbox.getLastRow() === sh0 + 1);
-inbox.appendRow(['rAlt', 'antwort', 1, 1, Date.now() - 20 * 60 * 1000, '~{}']);
+inbox.appendRow(['rAlt', 'antwort', 1, 1, Date.now() - 3 * 60 * 1000, '~{}']);
 inbox.getRange(sh0 + 1, 5).setValue(Date.now() - 2 * 60 * 60 * 1000);
 c.kartenscannerEingang();
 const ids = inbox.getDataRange().getValues().slice(1).map(r => r[0]);
-ok('Altes weggeräumt: Antwort nach 15 Min., Anfrage nach 1 Std.', !ids.includes('rAlt') && !ids.includes('rTeil'), ids);
+ok('Altes weggeräumt: Antwort nach 2 Min., Anfrage nach 1 Std.', !ids.includes('rAlt') && !ids.includes('rTeil'), ids);
 
 t.section('Anfragen des PCs');
 const hallo = post(env, { aktion: 'hallo' });
@@ -163,6 +163,40 @@ copyRow('Grün');
 ok('Reparatur: anderer Ordner bleibt eigene Zeile', rowsOf(env, 'base1-4').filter(x => x[1] === '').map(x => x[2] + x[3]).sort().join() === '2,Grün1', rowsOf(env, 'base1-4'));
 copyRow('');
 ok('Reparatur: gleicher Ordner wird eingerechnet', rowsOf(env, 'base1-4').filter(x => x[1] === '').map(x => x[2] + x[3]).sort().join() === '3,Grün1', rowsOf(env, 'base1-4'));
+
+t.section('Weniger Läufe, kein Nachziehen (#86)');
+{
+  const e = setup();
+  const x = e.ctx;
+  post(e, { aktion: 'bestand' });
+  ok('Zeitprotokoll je Anfrage', e.logs.some(l => /^Kartenscanner bestand, wartete -?\d+ ms, \d+ ms: .*Antwort \d+/.test(l)), e.logs);
+  let nach = 0;
+  const echt = x.afterEdit_;
+  x.afterEdit_ = () => { nach++; };
+  x.beiStrukturAenderung({ changeType: 'OTHER' });
+  ok('Änderung gleich nach einer Antwort: Sammlung nicht nachgezogen', nach === 0 && e.logs.some(l => l === 'Änderung OTHER vom Kartenscanner: nichts nachzuziehen'), e.logs.slice(-2));
+  const box = e.ss.getSheetByName('Kartenscanner-Eingang');
+  box.getRange(2, 5, box.getLastRow() - 1, 1).setValues(box.getRange(2, 5, box.getLastRow() - 1, 1).getValues().map(r => [r[0] - 60 * 1000]));
+  const locks = e.lock.acquired;
+  x.beiStrukturAenderung({ changeType: 'OTHER' });
+  ok('ohne Scanner: nachgezogen wie bisher', nach === 1);
+  ok('ohne offene Anfrage: wartet nicht auf die Sperre des Eingangs', e.lock.acquired === locks, e.lock.acquired - locks);
+  x.afterEdit_ = echt;
+}
+
+t.section('Cosmic Holo (#88)');
+{
+  const e = setup();
+  const x = e.ctx;
+  const r = post(e, { aktion: 'seite', rid: 'cos1', ops: [{ op: 'neu', id: 'swsh3-025', variant: 'cosmic', cond: 'NM', lang: 'DE', ordner: 'Rot' }] });
+  const d = e.data().find(z => z.id === 'swsh3-025');
+  ok('Scanner: Variante cosmic mit Holo-Trend', r.ok && d && d.variant === 'cosmic' && d.price === 3.25 && d.extras.Ordner === 'Rot', [r, d]);
+  ok('Bestand meldet cosmic', post(e, { aktion: 'bestand' }).rows.some(z => z.id === 'swsh3-025' && z.variant === 'cosmic'));
+  e.uiCall('addCard', { id: 'swsh3-025', lang: 'de', variant: 'cosmic', qty: 1 });
+  ok('Hinzufügen in der Seitenleiste: Cosmic Holo', J(rowsOf(e, 'swsh3-025')) === J([['cosmic', 'NM', 'Rot', 1], ['cosmic', '', '', 1]]), rowsOf(e, 'swsh3-025'));
+  eq('Variante aus Text (Daten, Import)', ['Cosmos Holo', 'cosmic holo', 'Cosmic-Holo'].map(v => x.variantCode_(v)), ['cosmic', 'cosmic', 'cosmic']);
+  ok('Preis ohne Holo-Trend: der normale', x.priceFor_({ trend: 1 }, 'cosmic') === 1 && x.priceFor_({ trend: 1, 'trend-holo': 2 }, 'cosmic') === 2);
+}
 
 t.section('Stillgelegte Tabelle');
 c.settingsSetMany_({ TAKEN_OVER_BY: 'https://docs.google.com/spreadsheets/d/NEU/edit', TAKEN_OVER_AT: '07.12.2026 10:00' });

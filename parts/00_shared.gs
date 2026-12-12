@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.3.3
+ *  Pokémon-Sammlung · Version 1.3.4
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -14,7 +14,7 @@
  * ========================================================================= */
 
 /** Version dieser Datei; Code.gs vergleicht sie mit den anderen Dateien (#35). tools/release.js schreibt sie. */
-const IMPORT_FILE_VERSION = '1.3.3';
+const IMPORT_FILE_VERSION = '1.3.4';
 
 const IMP_SHEETS = {
   imports: 'Importe',
@@ -43,6 +43,8 @@ const TERMS_SEED = [
   ['1. Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
   ['Erste Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
   ['First Edition', 'Variante', 'firstEdition', 'Name und Spalten'],
+  ['Cosmic Holo', 'Variante', 'cosmic', 'Name und Spalten'],
+  ['Cosmos Holo', 'Variante', 'cosmic', 'Name und Spalten'],
   ['Mint', 'Zustand', 'MT', 'Name und Spalten'],
   ['Near Mint', 'Zustand', 'NM', 'Name und Spalten'],
   ['Excellent', 'Zustand', 'EX', 'Name und Spalten'],

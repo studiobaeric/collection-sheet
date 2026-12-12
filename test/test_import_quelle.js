@@ -139,10 +139,10 @@ t.section('setupImportSheets_ über setupAll_');
     env.sheet('Import-Quelle').getRange(7, 3).getNumberFormat() === '@');
 
   const terms = env.values('Import-Begriffe').slice(1);
-  t.eq('38 Begriffe vorbelegt', terms.length, 38);
+  t.eq('40 Begriffe vorbelegt', terms.length, 40);
   const count = m => terms.filter(r => r[1] === m).length;
-  t.eq('je Bedeutung: Variante 12, Zustand 14, Sonderversion 3, Sprache 9, Ignorieren 0',
-    [count('Variante'), count('Zustand'), count('Sonderversion'), count('Sprache'), count('Ignorieren')], [12, 14, 3, 9, 0]);
+  t.eq('je Bedeutung: Variante 14, Zustand 14, Sonderversion 3, Sprache 9, Ignorieren 0',
+    [count('Variante'), count('Zustand'), count('Sonderversion'), count('Sprache'), count('Ignorieren')], [14, 14, 3, 9, 0]);
   const find = term => terms.find(r => r[0] === term);
   t.eq('Reverse Holo / RH / Holo / Normal / 1. Edition',
     [find('Reverse Holo'), find('RH'), find('Holo'), find('Normal'), find('1. Edition')],
@@ -161,28 +161,28 @@ t.section('setupImportSheets_ über setupAll_');
   // Eric ändert etwas, dann zweite Einrichtung
   const bg = env.sheet('Import-Begriffe');
   bg.getRange(2, 3).setValue('holo');
-  bg.getRange(40, 1, 1, 4).setValues([['Gold Star', 'Sonderversion', 'Gold Star', 'Name und Spalten']]);
+  bg.getRange(42, 1, 1, 4).setValues([['Gold Star', 'Sonderversion', 'Gold Star', 'Name und Spalten']]);
   env.sheet('Import-Sets').getRange(2, 1, 1, 4).setValues([['Unleashed', 'UL', 'hgss2', 'Hand']]);
   env.sheet('Importe').getRange(2, 1, 1, 8).setValues([[1, '2026-10-01', 'Meine Liste', SHEET_ID, 'Tabellenblatt1', '', 'Nur Neues', 'aktiv']]);
   env.sheet('Import-Vorlagen').getRange(2, 1, 1, 4).setValues([['Alt', '{"form":"liste","mode":"alle"}', 'a|b', '2026-01-01 10:00']]);
   env.sheet('Import-Antworten').getRange(2, 1, 1, 5).setValues([['S1', 'abc', '{"type":"skip"}', '', '2026-10-01']]);
   c.setupAll_();
   const terms2 = env.values('Import-Begriffe').slice(1);
-  t.eq('zweite Einrichtung: 39 Begriffe, keine doppelte Vorbelegung', terms2.length, 39);
+  t.eq('zweite Einrichtung: 41 Begriffe, keine doppelte Vorbelegung', terms2.length, 41);
   t.eq('zweite Einrichtung: Erics Änderung bleibt', terms2[0], ['Reverse Holo', 'Variante', 'holo', 'Name und Spalten']);
-  t.eq('zweite Einrichtung: eigener Begriff bleibt', terms2[38], ['Gold Star', 'Sonderversion', 'Gold Star', 'Name und Spalten']);
+  t.eq('zweite Einrichtung: eigener Begriff bleibt', terms2[40], ['Gold Star', 'Sonderversion', 'Gold Star', 'Name und Spalten']);
   t.eq('zweite Einrichtung: Import-Sets bleibt', env.values('Import-Sets')[1], ['Unleashed', 'UL', 'hgss2', 'Hand']);
   t.eq('zweite Einrichtung: Importe bleibt', env.values('Importe')[1].slice(0, 8), [1, '2026-10-01', 'Meine Liste', SHEET_ID, 'Tabellenblatt1', '', 'Nur Neues', 'aktiv']);
   t.eq('zweite Einrichtung: Vorlage und Antwort bleiben', [env.values('Import-Vorlagen')[1][0], env.values('Import-Antworten')[1][1]], ['Alt', 'abc']);
   c.setupImportSheets_(env.ss);
   c.setupImportSheets_();
-  t.eq('setupImportSheets_ direkt (zweimal): nichts verdoppelt', env.values('Import-Begriffe').length, 40);
+  t.eq('setupImportSheets_ direkt (zweimal): nichts verdoppelt', env.values('Import-Begriffe').length, 42);
   lockClean(env, 'zweite Einrichtung');
 
   // Alle Begriffe gelöscht -> Vorbelegung kommt wieder
-  bg.getRange(2, 1, 39, 4).clearContent();
+  bg.getRange(2, 1, 41, 4).clearContent();
   c.setupImportSheets_(env.ss);
-  t.eq('leeres Begriffe-Blatt wird wieder vorbelegt', env.values('Import-Begriffe').length, 39);
+  t.eq('leeres Begriffe-Blatt wird wieder vorbelegt', env.values('Import-Begriffe').length, 41);
 
   // Versteckte Blätter, die jemand eingeblendet hat, werden wieder versteckt
   env.sheet('Import-Prüfung').showSheet();

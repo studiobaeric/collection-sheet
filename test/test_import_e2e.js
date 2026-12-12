@@ -280,7 +280,7 @@ t.section('1. Einrichtung auf einem Blatt mit drei Karten von Hand');
   ['Import-Vorlagen', 'Import-Quelle', 'Import-Prüfung', 'Import-Antworten', 'Import-Protokoll'].forEach((n) =>
     t.ok('Blatt ' + n + ' versteckt', env.sheet(n) && env.sheet(n).isSheetHidden()));
   t.eq('Importe-Kopfzeile', env.values('Importe')[0], env.run('IMPORTE_HEADERS'));
-  t.eq('Begriffe vorbelegt (38)', env.objects('Import-Begriffe').length, 38);
+  t.eq('Begriffe vorbelegt (40)', env.objects('Import-Begriffe').length, 40);
   const st = env.uiCall('importState');
   t.eq('importState leer', [st.draft, st.imports, st.busy, st.driveService, st.driveVersion, st.needsSetup], [null, [], null, true, 'v3', false]);
   t.ok('Sets geladen', env.objects('Sets').length === 2 * Object.keys(SETS).length, env.objects('Sets').length);
@@ -288,7 +288,7 @@ t.section('1. Einrichtung auf einem Blatt mit drei Karten von Hand');
   // zweite Einrichtung ändert nichts an Erics Begriffen
   env.sheet('Import-Begriffe').getRange(2, 3).setValue('reverse');
   c.setupAll_();
-  t.eq('zweite Einrichtung: Begriffe bleiben', env.objects('Import-Begriffe').length, 38);
+  t.eq('zweite Einrichtung: Begriffe bleiben', env.objects('Import-Begriffe').length, 40);
   t.eq('zweite Einrichtung: Hand-Karten unverändert', handSnap(env, D.handEids), D.handSnap);
 }
 

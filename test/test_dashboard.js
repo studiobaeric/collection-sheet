@@ -402,9 +402,22 @@ t.section('Nach Einrichtung und Update: das offene Blatt bleibt (#28), Laufmeldu
   e1.ss.toastLog = [];
   e1.ctx.kartenErfassen();
   eq('neue Tabelle: danach Dashboard offen', active(e1), 'Dashboard');
-  eq('Einrichtung: Laufmeldung je Schritt, bleibt stehen', busy(e1), ['Tabelle vorbereiten', 'Blätter anlegen', 'Sammlung aufbauen', 'Pokédex aufbauen',
-    'Dashboard aufbauen', 'Sets und Übersetzung von tcgdex laden'].map((x, i) => 'Einrichtung läuft (' + (i + 1) + ' von 6): ' + x + ' …'));
+  // die Kopie hat den Stand dieses Codes (CODE_VERSION): Blätter stehen schon, nur vorbereiten und Sets laden
+  eq('Einrichtung einer Kopie mit diesem Code: Laufmeldung je Schritt, bleibt stehen', busy(e1),
+    ['Tabelle vorbereiten', 'Sets und Übersetzung von tcgdex laden'].map((x, i) => 'Einrichtung läuft (' + (i + 1) + ' von 2): ' + x + ' …'));
   ok('Einrichtung: am Ende normale Meldung', /^Einrichtung fertig\./.test(last(e1).msg) && last(e1).timeout > 0, last(e1));
+  // Kopie einer Tabelle mit älterem Code: alles neu aufbauen
+  const e1b = setup();
+  e1b.ctx.settingSet_('CODE_VERSION', '1.1.0');
+  const idRowB = e1b.values('Tool-Einstellungen').findIndex(r => r[0] === e1b.run('SETTING_SHEET_ID'));
+  e1b.sheet('Tool-Einstellungen').getRange(idRowB + 1, 2).setValue('VORLAGEVORLAGEVORLAGEVORLAGE');
+  e1b.run('settingsCache_ = null');
+  e1b.ctx.onOpen();
+  e1b.ss.toastLog = [];
+  e1b.ctx.kartenErfassen();
+  eq('Einrichtung einer Kopie mit älterem Code: alle Schritte', busy(e1b), ['Tabelle vorbereiten', 'Blätter anlegen', 'Sammlung aufbauen', 'Pokédex aufbauen',
+    'Dashboard aufbauen', 'Sets und Übersetzung von tcgdex laden'].map((x, i) => 'Einrichtung läuft (' + (i + 1) + ' von 6): ' + x + ' …'));
+  ok('danach: Stand dieses Codes', e1b.setting('CODE_VERSION') === e1b.run('TOOL_VERSION'));
   // Update von Hand (neuer Code eingefügt): Dashboard war offen und bleibt offen
   const e2 = setup();
   e2.ctx.settingSet_('CODE_VERSION', '1.1.0');

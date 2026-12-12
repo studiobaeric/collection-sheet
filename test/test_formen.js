@@ -159,6 +159,62 @@ t.section('CSV und Formenliste');
 }
 
 // ---------------------------------------------------------------------------
+t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
+{
+  const env = H.createEnv({ files: ['Code.gs'] });
+  const c = env.ctx;
+  // Auszüge der echten PokeAPI-Dateien
+  const pokemon = `id,identifier,species_id,height,weight,base_experience,order,is_default
+128,tauros,128,14,884,172,209,1
+10250,tauros-paldea-combat-breed,128,14,1150,172,,0
+10251,tauros-paldea-blaze-breed,128,14,850,172,,0
+10252,tauros-paldea-aqua-breed,128,14,1100,172,,0
+555,darmanitan-standard,555,13,929,168,673,1
+10017,darmanitan-zen,555,13,929,189,674,0
+10177,darmanitan-galar-standard,555,17,1200,168,675,0
+10178,darmanitan-galar-zen,555,17,1200,189,676,0
+`;
+  const forms = `id,identifier,form_identifier,pokemon_id,introduced_in_version_group_id,is_default,is_battle_only,is_mega,form_order,order
+128,tauros,,128,28,1,0,0,1,215
+10419,tauros-paldea-combat-breed,paldea-combat-breed,10250,25,1,0,0,2,1349
+10420,tauros-paldea-blaze-breed,paldea-blaze-breed,10251,25,1,0,0,3,1350
+10421,tauros-paldea-aqua-breed,paldea-aqua-breed,10252,25,1,0,0,4,1351
+555,darmanitan-standard,standard,555,11,1,0,0,1,746
+10067,darmanitan-zen,zen,10017,11,1,1,0,2,747
+10336,darmanitan-galar-standard,galar-standard,10177,20,1,0,0,3,748
+10337,darmanitan-galar-zen,galar-zen,10178,20,1,1,0,4,749
+`;
+  const names = `pokemon_form_id,local_language_id,form_name,pokemon_name
+10419,9,Paldean Form (Combat Breed),Paldean Tauros (Combat Breed)
+10420,9,Paldean Form (Blaze Breed),Paldean Tauros (Blaze Breed)
+10421,9,Paldean Form (Aqua Breed),Paldean Tauros (Aqua Breed)
+555,6,Normalmodus,Flampivian
+555,9,Standard Mode,Standard Darmanitan
+10336,6,Galar-Form,Galar Flampivian
+10336,9,Galarian Form,Standard Galarian Darmanitan
+10337,6,Trance-Modus,Galar Flampivian (Trance)
+10337,9,Zen Mode,Zen Galarian Darmanitan
+`;
+  const rows = c.dexFormsFromCsv_(forms, pokemon, names, []);
+  const by = {};
+  rows.forEach(r => { by[r.key] = r; });
+  eq('deutsche Namen der Tauros-Rassen', ['combat', 'blaze', 'aqua'].map(b => by['tauros-paldea-' + b + '-breed'].de),
+    ['Paldea-Tauros (Gefechtsvariante)', 'Paldea-Tauros (Flammenvariante)', 'Paldea-Tauros (Flutenvariante)']);
+  eq('englische Namen von PokeAPI', by['tauros-paldea-blaze-breed'].en, 'Paldean Tauros (Blaze Breed)');
+  const combat = by['tauros-paldea-combat-breed'].token, galar = by['darmanitan-galar-standard'].token;
+  ok('Gefechtsvariante ist die erste Paldea-Form', combat === '128_2' && by['tauros-paldea-aqua-breed'].token === '128_4', rows.map(r => r.token));
+  const f = (name, nr, rs) => c.dexFormOfName_(name, nr, c.dexFormIndex_(rs || rows));
+  eq('Paldea-Tauros -> Gefechtsvariante', f('Paldea-Tauros', 128), combat);
+  eq('Paldean Tauros (englisch)', f('Paldean Tauros', 128), combat);
+  eq('Paldea-Tauros-ex', f('Paldea-Tauros-ex', 128), combat);
+  eq('Tauros bleibt ohne Form', f('Tauros', 128), '');
+  eq('Galar-Flampivian -> Normalmodus', f('Galar-Flampivian', 555), galar);
+  eq('Galarian Darmanitan VMAX', f('Galarian Darmanitan VMAX', 555), galar);
+  // Zeilen aus dem Blatt kommen in Blattreihenfolge und mit der Form als Zahl: die kleinste Formnummer gewinnt
+  eq('Reihenfolge egal', f('Paldea-Tauros', 128, rows.slice().reverse()), combat);
+}
+
+// ---------------------------------------------------------------------------
 t.section('Laden, Kennungen der Karten, Blatt Pokédex');
 {
   const env = setup();
