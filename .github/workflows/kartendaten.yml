@@ -4,7 +4,9 @@
 # nach 290 Minuten auf; der nächste macht dort weiter. Der Kartenscanner lädt die Dateien von dort.
 # Job „exe“: baut den Kartenscanner für Windows, prüft ihn mit einer echten Karte und legt ihn als Artefakt ab. Bei
 # einem Versions-Tag (v…) hängt er ihn auch an dessen Release. Von Hand mit dem Feld „release“ (z. B. v1.3.0) baut er
-# den Code dieses Tags und hängt die Exe an den schon vorhandenen Release.
+# den Code dieses Tags und hängt die Exe an den schon vorhandenen Release. Alle anderen Builds (Versions-Branch, von
+# Hand ohne „release“) hängen die Exe an den Vorab-Release „kartenscanner-test“: Release-Dateien laden über GitHubs
+# Download-Netz deutlich schneller als Artefakte, und der Link bleibt immer derselbe.
 # Läuft bei Änderungen an server/ auf einem Versions-Branch, bei jedem Versions-Tag, von Hand und einmal pro Woche (das
 # erst, wenn diese Datei auf main liegt).
 name: Kartendaten
@@ -165,3 +167,17 @@ jobs:
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.release || github.ref_name }}
         run: gh release upload "$TAG" dist/Kartenscanner.exe --clobber
+      - name: An den Test-Release hängen
+        if: ${{ !inputs.release && !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # vom GITHUB_TOKEN angelegt: startet release.yml nicht; nie „Latest“, die Tabellen lesen ohnehin channel.json
+        run: |
+          notes="Testversion des Kartenscanners, noch nicht veröffentlicht. Gebaut aus ${GITHUB_SHA::7} (${GITHUB_REF_NAME}) am $(date -u '+%Y-%m-%d %H:%M') UTC. Jeder neue Test-Build ersetzt die Kartenscanner.exe hier."
+          if gh release view kartenscanner-test > /dev/null 2>&1; then
+            gh release edit kartenscanner-test --notes "$notes"
+          else
+            gh release create kartenscanner-test --prerelease --latest=false --target "$GITHUB_SHA" --title 'Kartenscanner (Testversion)' --notes "$notes"
+          fi
+          gh release upload kartenscanner-test dist/Kartenscanner.exe --clobber
