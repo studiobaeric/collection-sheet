@@ -6,6 +6,8 @@ import json
 import os
 import ssl
 import sys
+import threading
+import time
 
 import cv2
 import numpy as np
@@ -128,6 +130,7 @@ def setup(tmp_path):
     rec = FakeRecognizer()
     s = app.Scanner(str(tmp_path), recognize=rec, connect=sheet)
     s.set_google('refresh-tok', 'datei-1')
+    s.refresh()
     return s, sheet, rec
 
 
@@ -786,11 +789,40 @@ def test_anmeldung(monkeypatch):
     assert tabelle.entschluesseln(tabelle.verschluesseln('geheim')) == 'geheim'
 
 
+def test_google_callback_does_not_wait_for_sheet(tmp_path):
+    """#91: antwortet die neu gewählte Tabelle nicht (z. B. noch keine Auslöser), darf die Rückleitung nicht hängen"""
+    gate = threading.Event()
+
+    class SlowSheet(FakeSheet):
+        def call(self, aktion, timeout=120, **d):
+            gate.wait(5)
+            return super().call(aktion, timeout, **d)
+
+    sheet = SlowSheet()
+    s = app.Scanner(str(tmp_path), recognize=FakeRecognizer(), connect=sheet)
+
+    class Fertig:
+        def fertig(self, params):
+            return 'refresh-tok', 'datei-2'
+
+    s.anmeldung = Fertig()
+    t0 = time.time()
+    s.google_fertig({})
+    assert time.time() - t0 < 1 and s.pc_state()['verbunden'] and s.ab.settings['google']['datei'] == 'datei-2'
+    gate.set()
+    for _ in range(50):
+        if s.pc_state()['tabelle']:
+            break
+        time.sleep(0.05)
+    assert s.pc_state()['tabelle'] == 'Testsammlung'
+
+
 def test_scanner_google_settings(tmp_path, monkeypatch):
     sheet = FakeSheet()
     s = app.Scanner(str(tmp_path), recognize=FakeRecognizer(), connect=sheet)
     assert not s.pc_state()['verbunden']
     s.set_google('refresh-tok', 'datei-1')
+    s.refresh()
     assert s.pc_state()['verbunden'] and s.pc_state()['tabelle'] == 'Testsammlung'
     assert 'refresh-tok' not in json.dumps(s.ab.settings) or os.name != 'nt'
     s2 = app.Scanner(str(tmp_path), recognize=FakeRecognizer(), connect=sheet)            # Neustart: bleibt angemeldet

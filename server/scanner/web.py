@@ -242,10 +242,9 @@ def pc_handler(scanner, info):
                 return self._send(200, qr, 'image/svg+xml')
             if path == '/google':  # Rückleitung von Google; state schützt vor fremden Aufrufen (Anmeldung.fertig)
                 try:
-                    name = s.google_fertig(self.query)
-                    text = 'Angemeldet. Der Kartenscanner schreibt jetzt in „%s“.' % (name or 'deine Tabelle')
-                    if s.sheet_error:
-                        text += ' ' + s.sheet_error
+                    s.google_fertig(self.query)
+                    text = ('Angemeldet. Der Kartenscanner verbindet sich jetzt mit der gewählten Tabelle; ob sie '
+                            'antwortet, siehst du oben im Kartenscanner.')
                 except (app.Fehler, tabelle.Fehler) as e:
                     text = str(e)
                 page = ('<!DOCTYPE html><meta charset="utf-8"><title>Kartenscanner</title><body style="font:16px sans-serif;'

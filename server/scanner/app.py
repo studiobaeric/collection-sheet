@@ -151,7 +151,7 @@ class Scanner:
         return self.anmeldung.start()
 
     def google_fertig(self, params):
-        """Rückleitung von Google -> Name der Tabelle ('' mit sheet_error, wenn sie noch nicht antwortet)"""
+        """Rückleitung von Google: Anmeldung speichern, die Tabelle im Hintergrund fragen (Ergebnis zeigt die PC-Seite)"""
         if not self.anmeldung:
             raise Fehler('Diese Anmeldung ist abgelaufen. Bitte im Kartenscanner noch einmal „Mit Google anmelden“.')
         try:
@@ -160,7 +160,8 @@ class Scanner:
             raise Fehler(str(e)) from e
         self.anmeldung = None
         self.set_google(refresh, datei)
-        return self.sheet_info.get('tabelle', '')
+        # nicht hier warten: antwortet die neue Tabelle erst nach Minuten, lüde die Rückleitungsseite so lange (#91)
+        threading.Thread(target=self.refresh, daemon=True).start()
 
     def set_google(self, refresh, datei):
         # das alte Token nicht zurückgeben: Google widerriefe damit den ganzen Zugang des Kontos, auch das neue
@@ -169,7 +170,6 @@ class Scanner:
             self.ab.settings['google'] = {'refresh': tabelle.verschluesseln(refresh), 'datei': datei}
             self.ab.settings.pop('code', None)  # Verbindungscode bis 1.3.2
             self.ab.save_settings()
-        self.refresh()
 
     def abmelden(self):
         with self.lock:
