@@ -10,6 +10,7 @@
       "prerelease": false,
       "schema": "2",
       "notes": [
+        "Kartenscanner hängt nicht mehr nach der Wahl einer anderen Tabelle",
         "Paldea-Tauros: Rasse am Kartentyp erkannt (Feuer, Wasser)"
       ]
     },

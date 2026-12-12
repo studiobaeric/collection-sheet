@@ -9,6 +9,7 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 
 ## [1.3.5] – 2026-12-12
 
+- Kartenscanner hängt nicht mehr nach der Wahl einer anderen Tabelle
 - Paldea-Tauros: Rasse am Kartentyp erkannt (Feuer, Wasser)
 
 ## [1.3.4] – 2026-12-10
