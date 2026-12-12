@@ -39,7 +39,8 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 #side { width: 180px; flex: none; overflow: auto; border-right: 1px solid var(--line); background: var(--box); padding: 12px; }
 #main { flex: 1; overflow: auto; padding: 14px 18px; }
 .run { border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin: 0 0 12px; }
-.run h3 { margin: 0 0 2px; font-size: 14px; }
+.run h3 { margin: 0 0 2px; font-size: 14px; cursor: pointer; user-select: none; }
+.run h3 .pfeil { display: inline-block; width: 1em; color: var(--mut); }
 .run .sub { color: var(--mut); font-size: 12px; margin-bottom: 6px; }
 .pages { display: flex; flex-direction: column; gap: 4px; margin: 6px 0; }
 .pages div { display: flex; align-items: center; padding: 3px 8px; border-radius: 6px; cursor: pointer; border: 2px solid transparent; background: #eceef1; }
@@ -396,6 +397,14 @@ function runName(l) {
   return 'Ordner „' + l.ordner + '“ aktualisieren';
 }
 
+// eingeklappte Läufe in der Seitenleiste, bleibt über ein Neuladen der Seite erhalten
+const ZU = new Set(JSON.parse(localStorage.getItem('eingeklappt') || '[]'));
+function toggleRun(id) {
+  if (!ZU.delete(id)) ZU.add(id);
+  localStorage.setItem('eingeklappt', JSON.stringify([...ZU].filter((x) => S.z.laeufe.some((l) => l.id === x))));
+  renderRuns();
+}
+
 function renderRuns() {
   const z = S.z;
   if (!z.laeufe.length) { $('runs').innerHTML = '<p class="hint">Noch nichts gescannt. Verbinde das Handy (QR-Code rechts) und starte dort einen Scan.</p>'; return; }
@@ -414,10 +423,12 @@ function renderRuns() {
     } else {
       acts = '<button ' + (todo ? 'disabled title="Erst alle Seiten übernehmen oder verwerfen"' : 'class="main"') + ' onclick="closeSimple(\'' + l.id + '\')">Scan beenden</button>';
     }
-    return '<div class="run"><h3>' + esc(runName(l)) + '</h3><div class="sub">' + (l.fertig ? 'Handy ist fertig' : 'Handy fotografiert noch') +
+    const zu = ZU.has(l.id);
+    return '<div class="run"><h3 onclick="toggleRun(\'' + l.id + '\')" title="' + (zu ? 'Seiten zeigen' : 'Seiten einklappen') + '"><span class="pfeil">' + (zu ? '▸' : '▾') + '</span>' +
+      esc(runName(l)) + '</h3><div class="sub">' + l.seitenListe.length + (l.seitenListe.length === 1 ? ' Seite' : ' Seiten') + (todo ? ', ' + todo + ' offen' : '') + ' · ' + (l.fertig ? 'Handy ist fertig' : 'Handy fotografiert noch') +
       (l.zuordnen && l.art !== 'lose' ? ' · ordnet vorhandene Karten zu' : '') + (l.modus ? ' · ' + (l.modus === 'ganz' ? 'ganzer Ordner' : 'einzelne Seiten') : '') + '</div>' +
       (l.fehler ? '<div class="errbox">' + esc(l.fehler) + '</div>' : '') +
-      '<div class="pages">' + (pages || '<span class="hint">Noch keine Seite.</span>') + '</div><div class="acts">' + acts + '</div></div>';
+      (zu ? '' : '<div class="pages">' + (pages || '<span class="hint">Noch keine Seite.</span>') + '</div>') + '<div class="acts">' + acts + '</div></div>';
   }).join('');
 }
 
