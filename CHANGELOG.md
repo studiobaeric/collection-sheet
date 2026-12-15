@@ -16,6 +16,7 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Gezogene Ecken bleiben am PC sofort, wo du sie loslässt
 - Ordneransicht am PC: Seiten neu fotografieren, einfügen, löschen
 - Warnung bei fehlenden oder verschobenen Karten im Ordner
+- Kartenscanner auch für Macs mit Apple-Chip
 
 ## [1.3.4] – 2026-12-10
 

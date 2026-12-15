@@ -1085,3 +1085,23 @@ def test_new_photo_replaces_the_changed_copy(setup):
     c1 = s.take_from_other(n2, 0)['seite']                 # wieder ohne neues Foto, dann per Ordneransicht neu
     req = s.binder_action(oid, 'foto', p1)
     assert s.ab.seiten[c1]['status'] == 'verworfen' and req['ersetzt'] == p1
+
+
+def test_token_im_mac_schluesselbund(monkeypatch):
+    """#95: auf dem Mac liegt das Refresh-Token im Schlüsselbund, über stdin statt in der Befehlszeile"""
+    calls, store = [], {}
+
+    def security(args, stdin=None):
+        calls.append((args, stdin))
+        if args == ['-i']:
+            store['t'] = stdin.split('-w "')[1].split('"')[0]
+            return ''
+        return store['t'] + '\n'
+    monkeypatch.setattr(tabelle.os, 'name', 'posix')
+    monkeypatch.setattr(tabelle.sys, 'platform', 'darwin')
+    monkeypatch.setattr(tabelle, '_security', security)
+    v = tabelle.verschluesseln('1//0g-Ab_c.d')
+    assert v == 'schluesselbund:' and '1//0g-Ab_c.d' not in ' '.join(calls[0][0])
+    assert tabelle.entschluesseln(v) == '1//0g-Ab_c.d'
+    with pytest.raises(ValueError):
+        tabelle.verschluesseln('a" ; delete-keychain')
