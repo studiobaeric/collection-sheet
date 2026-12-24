@@ -414,8 +414,16 @@ class Scanner:
                     os.remove(self.ab.foto(page_id, f))
                 except OSError:
                     pass
+            lauf = self.ab.laeufe.get(page['lauf'])
+            for q in self._run_pages(lauf) if lauf else []:  # was hinter ihr eingefügt war, rückt an ihre Stelle (#72)
+                if q.get('nach') == page_id:
+                    q['nach'] = page.get('nach')
+                    self.ab.save_seite(q)
+            for a in self.anfragen.get(page['lauf'], []):
+                if a.get('nach') == page_id:
+                    a['nach'] = page.get('nach')
             self._renumber(page['lauf'])
-            self._doubles(self.ab.laeufe.get(page['lauf']))
+            self._doubles(lauf)
 
     def keep_both(self, page_id, other_id):
         """PC: zwei als doppelt markierte Seiten sind verschiedene Seiten -> die Warnung kommt für dieses Paar nicht wieder"""
@@ -966,6 +974,7 @@ class Scanner:
             waiting = {a['ersetzt'] for a in reqs if a.get('ersetzt')}
             fake = [{'id': a['id'], 'nach': a['nach'], 'anfrage': a} for a in reqs if 'nach' in a]
             items = {p['id']: p for p in pages + fake}
+            sheet = {r['id']: r for r in self.bestand or []}
             out, n = [], 0
             for sid in plan.order(binder['seiten'], pages + fake):
                 p = items.get(sid) or self.ab.seiten.get(sid)
@@ -981,7 +990,7 @@ class Scanner:
                     e = {'art': 'kopie', 'anker': p['ersetzt'], 'alt': p['ersetzt'], 'foto': sid, 'status': p['status'],
                          'karten': len(plan.ids_of(p))}
                 elif sid in items:
-                    e = {'art': 'ersetzt' if p.get('ersetzt') else 'neu', 'anker': p.get('ersetzt') or p.get('nach'),
+                    e = {'art': 'ersetzt' if p.get('ersetzt') else 'neu', 'anker': p.get('ersetzt') or sid,
                          'foto': sid, 'status': p['status'], 'karten': len(p.get('karten') or [])}
                 else:
                     e = {'art': 'gespeichert', 'anker': sid, 'foto': sid, 'karten': len(p.get('karten') or []),
@@ -989,6 +998,11 @@ class Scanner:
                 if e['art'] != 'geloescht':
                     n += 1
                     e['nr'] = n
+                if e['art'] not in ('wartet', 'geloescht'):  # für die Infos unter der Seite: Namen wie im Sheet (deutsch)
+                    e['liste'] = [{'id': c['id'], 'localId': c.get('localId', ''),
+                                   'name': sheet.get(c['id'], {}).get('name') or c.get('name', ''),
+                                   'setName': sheet.get(c['id'], {}).get('setName') or c.get('setName', '')}
+                                  for c in map(plan.chosen, p.get('karten') or []) if c]
                 out.append(dict(e, id=sid))
             return {'id': binder['id'], 'name': binder['name'], 'ort': binder.get('ort', ''), 'faecher': binder['faecher'],
                     'lauf': lauf['id'] if lauf else None, 'anderer': bool(lauf) and not edit, 'seiten': out}
@@ -1005,10 +1019,14 @@ class Scanner:
                 return {}
             if aktion not in ('foto', 'einfuegen', 'loeschen'):
                 raise Fehler('Unbekannte Aktion.')
-            if (seite or aktion != 'einfuegen') and seite not in binder['seiten']:
+            open_ = self._open_lauf(binder)  # einfügen geht auch hinter einer neuen Seite des offenen Scans
+            new = {p['id'] for p in self._run_pages(open_) if not p.get('ersetzt')} if open_ else set()
+            known = seite in binder['seiten'] or (aktion == 'einfuegen' and seite in new)
+            if (seite or aktion != 'einfuegen') and not known:
                 raise Fehler('Diese Seite gibt es im Ordner nicht (mehr). Bitte die Ansicht neu öffnen.')
             lauf = self._edit_lauf(binder)
-            nr = binder['seiten'].index(seite) + 1 if seite else 0
+            nr = (binder['seiten'].index(seite) + 1 if seite in binder['seiten'] else
+                  next((e['nr'] for e in self.binder_view(binder_id)['seiten'] if e['id'] == seite), 0) if seite else 0)
             cur = next((p for p in self._run_pages(lauf) if aktion != 'einfuegen' and p.get('ersetzt') == seite), None)
             if aktion == 'loeschen' and cur and cur.get('kopie'):
                 self.delete_page(cur['id'])
@@ -1043,6 +1061,89 @@ class Scanner:
             self.anfragen[lauf['id']] = [a for a in self.anfragen.get(lauf['id'], [])
                                          if not (aktion == 'foto' and a.get('ersetzt') == seite)] + [req]
             return dict(req, lauf=lauf['id'])
+
+    def binder_reorder(self, binder_id, ids):
+        """PC, Ordneransicht: Seiten in diese Reihenfolge gezogen (die IDs der Ansicht, gelöschte eingeschlossen). Die
+        gespeicherten Seiten bekommen sofort die neue Reihenfolge (das Sheet kennt keine Seiten), neue Seiten des offenen
+        Scans stehen danach hinter ihrem Vorgänger -> Ordneransicht"""
+        with self.lock:
+            binder = self._binder(binder_id)
+            view = self.binder_view(binder_id)
+            if view['anderer']:
+                raise Fehler('Für diesen Ordner läuft gerade ein anderer Scan. Sortieren geht, wenn er abgeschlossen ist.')
+            entries = {e['id']: e for e in view['seiten']}
+            if any(e['art'] == 'wartet' for e in entries.values()):
+                raise Fehler('Erst die neue Seite am Handy fotografieren oder die Anfrage abbrechen, dann sortieren.')
+            if sorted(map(str, ids or [])) != sorted(entries):
+                raise Fehler('Die Ansicht ist nicht mehr aktuell. Bitte den Ordner neu öffnen.')
+            stored, prev = [], ''
+            for i in ids:
+                e = entries[i]
+                if e['art'] == 'neu':
+                    page = self.ab.seiten[i]
+                    if page.get('nach') != prev:
+                        page['nach'] = prev
+                        self.ab.save_seite(page)
+                    prev = i
+                else:  # gespeicherte Seite, auch mit neuem Foto, Fassung oder zum Löschen vorgemerkt
+                    stored.append(e['anker'])
+                    prev = e['anker']
+            if stored != binder['seiten']:
+                binder.update(seiten=stored, geaendert=ablage.now())
+                self.ab.save_ordner()
+            return self.binder_view(binder_id)
+
+    def _sending(self, binder):
+        return any(l.get('ordner') == binder['id'] and l['status'] == 'senden' for l in self.ab.laeufe.values()) or any(
+            p.get('ordner') == binder['id'] and p['status'] == 'senden' for p in self.ab.seiten.values())
+
+    def binder_delete_info(self, binder_id):
+        """PC: was „Ordner löschen“ trifft -> {name, seiten, karten: Stücke im Sheet, fotos: Fotos des offenen Scans}"""
+        with self.lock:
+            fresh = self.bestand is not None and time.time() - self.bestand_zeit < BESTAND_FRISCH
+        bestand = self.bestand if fresh else self._need_sheet()
+        with self.lock:
+            binder = self._binder(binder_id)
+            lauf = self._open_lauf(binder)
+            return {'name': binder['name'], 'seiten': len(binder['seiten']),
+                    'karten': sum(map(len, plan.units(bestand, binder['name']).values())),
+                    'fotos': sum(1 for p in self._run_pages(lauf) if self._counts(p) and p['status'] != 'uebernommen')
+                    if lauf else None}
+
+    def binder_delete(self, binder_id, wahl, name=''):
+        """PC: Ordner löschen. wahl 'ohneOrdner': seine Karten bleiben ohne Ordner in der Sammlung; 'entfernen': jedes
+        Stück mit diesem Ordner kommt aus der Sammlung, nur mit dem eingetippten Namen. Danach sind seine Scans (auch ein
+        offener), Seiten und Fotos vom PC gelöscht und der Name ist frei -> {meldung, karten}"""
+        if wahl not in ('ohneOrdner', 'entfernen'):
+            raise Fehler('Bitte wählen, was mit den Karten passiert.')
+        with self.lock:
+            binder = self._binder(binder_id)
+            if wahl == 'entfernen' and ' '.join(str(name or '').split()).casefold() != binder['name'].casefold():
+                raise Fehler('Zum Löschen der Karten bitte den Namen des Ordners genau eintippen.')
+            if self._sending(binder):
+                raise Fehler('Gerade geht etwas aus diesem Ordner ins Sheet. Bitte kurz warten.')
+        bestand = self._need_sheet()
+        with self.lock:
+            binder = self._binder(binder_id)
+            ops = [{'op': wahl, 'eid': eid} for eids in plan.units(bestand, binder['name']).values() for eid in eids]
+        # alle oder keiner; ein neuer Versuch plant mit frischer Sammlung, was schon ohne Ordner oder weg ist, fehlt dann
+        # shortcut: übernimmt jemand in einem zweiten Tab während des Löschens eine Seite dieses Ordners, merkt das hier
+        # nichts; eine Sperre lohnt erst, wenn der PC Seiten einmal von selbst übernimmt
+        res = self.sheet_call('seite', rid=ablage.new_id('w'), ops=ops) if ops else {}
+        with self.lock:
+            if res.get('rows') is not None:
+                self.bestand, self.bestand_zeit = res['rows'], time.time()
+            for lauf in [l for l in self.ab.laeufe.values() if l.get('ordner') == binder_id]:
+                self.ab.laeufe.pop(lauf['id'])
+                self.anfragen.pop(lauf['id'], None)
+                for sid in lauf['seiten']:
+                    self.ab.remove_seite(sid)
+            for sid in [p['id'] for p in self.ab.seiten.values() if p.get('ordner') == binder_id]:
+                self.ab.remove_seite(sid)
+            self.ab.ordner.pop(binder_id, None)
+            self.ab.save_ordner()
+            self.ab.save_laeufe()
+        return {'meldung': res.get('meldung', ''), 'karten': len(ops)}
 
     def closing(self, lauf_id):
         """PC: was der Abschluss einer Aktualisierung ändert -> {neu: [...], fehlend: [...], offen: Seiten ungeprüft}"""

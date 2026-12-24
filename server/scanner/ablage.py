@@ -72,6 +72,16 @@ class Ablage:
         self.seiten[page['id']] = page
         write_json(self._p('seiten', page['id'] + '.json'), page)
 
+    def remove_seite(self, page_id):
+        """Seite mit allen ihren Fotos vom PC löschen"""
+        self.seiten.pop(page_id, None)
+        base = glob.escape(self._p('seiten', page_id))
+        for path in glob.glob(base + '.*') + glob.glob(base + '-*'):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+
     def foto(self, page_id, kind=''):
         """Pfad eines Fotos: '' Foto der Seite, 'roh' bis zur Erkennung, 'nah3' Nahaufnahme von Karte 3 (roh, bis zur
         Erkennung), sonst die gespeicherte Nahaufnahme einer Karte (ihr nahFoto)"""

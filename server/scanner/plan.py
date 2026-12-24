@@ -149,19 +149,26 @@ def order(stored, pages):
     """Neue Reihenfolge der Seiten eines Ordners nach einer Aktualisierung (#72).
     stored: gespeicherte Seiten-IDs; pages: neue Fotos und Änderungen in Fotoreihenfolge, je {'id', 'ersetzt',
     'nach', 'loeschen'}. ersetzt: tritt an die Stelle dieser Seite (mit loeschen: sie fällt weg); nach: eingefügt hinter
-    diese gespeicherte Seite ('' am Anfang), ohne nach: hinten dran. Gelöschte bleiben in der Liste, die Aufrufer
-    lassen sie weg (die Ordneransicht zeigt sie durchgestrichen)."""
+    diese gespeicherte oder neue Seite ('' am Anfang), ohne nach oder wenn es die Stelle nicht mehr gibt: hinten dran.
+    Gelöschte bleiben in der Liste, die Aufrufer lassen sie weg (die Ordneransicht zeigt sie durchgestrichen)."""
     repl = {p['ersetzt']: p['id'] for p in pages if p.get('ersetzt')}
     out = [repl.get(s, s) for s in stored]
     last = {}  # mehrere Seiten hinter derselben Stelle: in Fotoreihenfolge
-    for p in pages:
-        if p.get('ersetzt') in repl:
-            continue
-        a = p.get('nach')
-        if a is None:
-            out.append(p['id'])
-            continue
-        at = last.get(a, repl.get(a, a) if a else None)
-        out.insert(out.index(at) + 1 if at in out else (0 if a == '' else len(out)), p['id'])
-        last[a] = p['id']
+    todo = [p for p in pages if not p.get('ersetzt')]
+    while todo:
+        later = []
+        for p in todo:
+            a = p.get('nach')
+            at = last.get(a, repl.get(a, a) if a else None)
+            if a is None:
+                out.append(p['id'])
+                continue
+            if a and at not in out:  # hinter einer neuen Seite, die noch nicht steht (Reihenfolge gezogen, #72)
+                later.append(p)
+                continue
+            out.insert(out.index(at) + 1 if at else 0, p['id'])
+            last[a] = p['id']
+        if len(later) == len(todo):  # die Stelle gibt es nicht mehr
+            out.append(later.pop(0)['id'])
+        todo = later
     return out

@@ -17,6 +17,10 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Ordneransicht am PC: Seiten neu fotografieren, einfügen, löschen
 - Warnung bei fehlenden oder verschobenen Karten im Ordner
 - Kartenscanner auch für Macs mit Apple-Chip
+- Ordner im Kartenscanner löschen, Karten behalten oder mit entfernen
+- Seiten in der Ordneransicht per Ziehen umsortieren
+- Infos unter den Seiten: Pokédex-Nummern, Set, Namen
+- Grüner Rahmen, wenn die gelesene Nummer zur Karte passt
 
 ## [1.3.4] – 2026-12-10
 

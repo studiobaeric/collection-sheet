@@ -1087,6 +1087,74 @@ def test_new_photo_replaces_the_changed_copy(setup):
     assert s.ab.seiten[c1]['status'] == 'verworfen' and req['ersetzt'] == p1
 
 
+def test_order_follows_dragged_new_pages_and_lost_anchors():
+    pages = [{'id': 'n1', 'nach': 'n2'}, {'id': 'n2', 'nach': 's1'}, {'id': 'n3', 'nach': 'weg'}, {'id': 'n4', 'nach': 'n3'}]
+    assert plan.order(['s1', 's2'], pages) == ['s1', 'n2', 'n1', 's2', 'n3', 'n4']
+
+
+def test_binder_pages_dragged_into_a_new_order(setup):
+    """Gespeicherte Seiten bekommen sofort die neue Reihenfolge, eine eingefügte Seite des offenen Scans bleibt, wo sie
+    hingezogen wurde, auch nach dem Abschluss"""
+    s, sheet, rec = setup
+    lauf, (p1, p2, p3) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5, 6], [7, 8, 9])
+    oid = s.ab.laeufe[lauf]['ordner']
+    assert [c['id'] for c in s.binder_view(oid)['seiten'][0]['liste']] == ['sv1-1', 'sv1-2', 'sv1-3']
+    s.binder_reorder(oid, [p3, p1, p2])                                # ohne offenen Scan
+    assert s.ab.ordner[oid]['seiten'] == [p3, p1, p2]
+    r = s.binder_action(oid, 'einfuegen', p1)
+    with pytest.raises(app.Fehler, match='Handy'):                     # solange das Foto aussteht
+        s.binder_reorder(oid, [e['id'] for e in s.binder_view(oid)['seiten']])
+    n = shoot_req(s, rec, r, [10, 11])
+    assert [e['id'] for e in s.binder_view(oid)['seiten']] == [p3, p1, n, p2]
+    view = s.binder_reorder(oid, [n, p2, p3, p1])['seiten']
+    assert [e['id'] for e in view] == [n, p2, p3, p1] and [e['nr'] for e in view] == [1, 2, 3, 4]
+    assert s.ab.ordner[oid]['seiten'] == [p2, p3, p1] and s.ab.seiten[n]['nach'] == ''
+    with pytest.raises(app.Fehler, match='nicht mehr aktuell'):
+        s.binder_reorder(oid, [n, p2, p3])
+    r2 = s.binder_action(oid, 'einfuegen', n)                         # „+“ hinter der neuen Seite
+    assert r2['nach'] == n and r2['text'] == 'Neue Seite hinter Seite 1 einfügen'
+    n2 = shoot_req(s, rec, r2, [12])
+    assert [e['id'] for e in s.binder_view(oid)['seiten']] == [n, n2, p2, p3, p1]
+    s.discard(n)                                                       # was dahinter kam, rückt an ihre Stelle
+    assert [e['id'] for e in s.binder_view(oid)['seiten']] == [n2, p2, p3, p1]
+    s.accept(n2)
+    close(s, r['lauf'])
+    run_jobs(s)
+    assert s.ab.ordner[oid]['seiten'] == [n2, p2, p3, p1] and sheet.count(12, 'B') == 1 and sheet.count(10) == 0
+
+
+def test_delete_binder_keeps_cards_without_binder(setup):
+    """Ordner löschen, „Nicht zugeordnet machen“: die Karten bleiben ohne Ordner, der offene Scan, Seiten und Fotos
+    verschwinden vom PC, der Name ist wieder frei"""
+    s, sheet, rec = setup
+    lauf, (p1, p2) = new_binder(s, rec, 'B', [1, 2, 3], [4, 5])
+    oid = s.ab.laeufe[lauf]['ordner']
+    r = s.binder_action(oid, 'foto', p1)
+    shoot_req(s, rec, r, [1, 2])
+    assert s.binder_delete_info(oid) == {'name': 'B', 'seiten': 2, 'karten': 5, 'fotos': 1}
+    assert s.binder_delete(oid, 'ohneOrdner')['karten'] == 5
+    assert [sheet.count(i, '') for i in range(1, 6)] == [1] * 5 and sheet.count(1, 'B') == 0
+    assert oid not in s.ab.ordner and not s.ab.laeufe and not s.ab.seiten
+    assert not os.listdir(os.path.join(s.ab.dir, 'seiten')) and s.pc_state()['ordner'] == [] and s.sheet_binders() == []
+    s.new_lauf('neu', name='B')
+
+
+def test_delete_binder_with_its_cards_needs_the_name(setup):
+    """„Alle Karten aus dem Sheet löschen“ nur mit dem eingetippten Namen; trifft auch Stücke, die nur im Sheet in
+    diesem Ordner stehen"""
+    s, sheet, rec = setup
+    lauf, _ = new_binder(s, rec, 'Ordner 1', [1, 2])
+    oid = s.ab.laeufe[lauf]['ordner']
+    sheet.rows += [row('e7', 7, count=2, ordner='Ordner 1'), row('e8', 8)]
+    with pytest.raises(app.Fehler, match='Namen'):
+        s.binder_delete(oid, 'entfernen', 'Ordner')
+    with pytest.raises(app.Fehler, match='wählen'):
+        s.binder_delete(oid, 'weg')
+    assert oid in s.ab.ordner and sheet.count(1) == 1
+    assert s.binder_delete(oid, 'entfernen', '  ordner   1 ')['karten'] == 4
+    assert [sheet.count(i) for i in (1, 2, 7, 8)] == [0, 0, 0, 1] and oid not in s.ab.ordner
+
+
 def test_token_im_mac_schluesselbund(monkeypatch):
     """#95: auf dem Mac liegt das Refresh-Token im Schlüsselbund, über stdin statt in der Befehlszeile"""
     calls, store = [], {}
