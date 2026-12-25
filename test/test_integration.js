@@ -1033,7 +1033,7 @@ function seedImport(env) {
     D.click(tiles()[k4]);
     await D.settle();
     t.ok('Antippen: Bestätigung sofort, mit Preis, ohne getCardDetail', !!$d('cAdd') && D.calls('getCardDetail').length === 0 &&
-      /Trend: 1,50/.test($d('cPrice').textContent) && /Holo/.test($d('addResults').textContent), [D.callLog.map(c => c.fn), $d('cPrice').textContent]);
+      /Preis \(30 Tage\): 1,50/.test($d('cPrice').textContent) && /Holo/.test($d('addResults').textContent), [D.callLog.map(c => c.fn), $d('cPrice').textContent]);
     const n0 = envD.fetchLog.length;
     await D.clickSettle($d('cAdd'));
     const add = D.lastCall('addCard');

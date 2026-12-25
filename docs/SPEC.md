@@ -39,7 +39,7 @@ One Daten row = copies of ONE card entry from ONE origin. Columns (0-based index
 | 11 | variant | Variante | normal/holo/reverse/firstEdition/cosmic (Cosmic Holo, #88) |
 | 12 | cond | Zustand | '' or MT/NM/EX/GD/LP/PL/PO |
 | 13 | count | Anzahl | integer >= 0 |
-| 14 | price | Trendpreis (EUR) | tcgdex Cardmarket trend for the variant, number or '' |
+| 14 | price | Trendpreis (EUR) | tcgdex Cardmarket 30-day average for the variant (avg30, reverse avg30-holo), else the trend (#98); number or '' |
 | 15 | priceDate | Preisstand | |
 | 16 | img | Bild-URL | |
 | 17 | rarity | Seltenheit | |

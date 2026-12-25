@@ -817,7 +817,7 @@ function updatePrice() {
   var c = state.current, v = chosenVariant();
   var p = c.prices ? c.prices[v] : null;
   var label = v === 'base' ? c.baseLabel : VARIANT_LABELS[v];
-  $('cPrice').textContent = 'Trend: ' + eur(p) + ' (' + label + ')' + (v === 'firstEdition' && p != null ? ' – kein eigener 1.-Edition-Preis' : '') +
+  $('cPrice').textContent = 'Preis (30 Tage): ' + eur(p) + ' (' + label + ')' + (v === 'firstEdition' && p != null ? ' – kein eigener 1.-Edition-Preis' : '') +
     (v === 'cosmic' && p != null ? ' – kein eigener Cosmic-Holo-Preis' : '') +
     (c.priceUpdated ? ', Stand ' + c.priceUpdated : '');
 }

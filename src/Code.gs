@@ -3211,17 +3211,19 @@ function cardmarket_(card) {
   return cm && typeof cm === 'object' ? cm : null;
 }
 
-/** Cardmarket-Trend passend zur Variante (siehe Plan, Abschnitt Preise). */
+/** Cardmarket-Preis passend zur Variante: der 30-Tage-Durchschnitt, ohne ihn der Trend (#98; siehe Plan, Abschnitt Preise). */
 function priceFor_(cm, variant) {
   if (!cm) return null;
-  if (variant === 'reverse') return toNum_(cm['trend-holo']);
-  if (variant === 'cosmic') { // eigenen Preis gibt es nicht (#88): der Holo-Trend, sonst der normale
-    const h = toNum_(cm['trend-holo']);
-    return h != null ? h : toNum_(cm.trend);
+  const holo = () => { const a = toNum_(cm['avg30-holo']); return a != null ? a : toNum_(cm['trend-holo']); };
+  const norm = () => { const a = toNum_(cm.avg30); return a != null ? a : toNum_(cm.trend); };
+  if (variant === 'reverse') return holo();
+  if (variant === 'cosmic') { // eigenen Preis gibt es nicht (#88): der Holo-Preis, sonst der normale
+    const h = holo();
+    return h != null ? h : norm();
   }
-  const t = toNum_(cm.trend);
+  const t = norm();
   if (t != null) return t;
-  return variant === 'holo' ? toNum_(cm['trend-holo']) : null;
+  return variant === 'holo' ? holo() : null;
 }
 
 function baseVariant_(v) {

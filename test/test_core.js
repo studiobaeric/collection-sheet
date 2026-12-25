@@ -337,6 +337,11 @@ t.section('editEntry: Variante (#54)');
   ok('Teil wechselt zu Reverse Holo, eigene Gruppe', r.gkey === 'swsh3-025|reverse|' && rev.count === 1 && rev.variant === 'reverse' && rev.key === 'swsh3-025|reverse||NM|DE' &&
     d.find(x => x.eid === a.eid).count === 2, d.map(x => [x.variant, x.count]));
   ok('Reverse-Preis aus trend-holo', rev.price === 3.25 && base.price === 1.5, [rev.price, base.price]);
+  // #98: 30-Tage-Durchschnitt vor dem Trend, ohne ihn (oder bei 0) der Trend
+  const cm = { trend: 1.63, avg30: 1.5, 'trend-holo': 41.05, 'avg30-holo': 24.93 };
+  eq('Preis = 30-Tage-Schnitt', ['normal', 'holo', 'reverse', 'cosmic'].map(v => c.priceFor_(cm, v)), [1.5, 1.5, 24.93, 24.93]);
+  eq('ohne 30-Tage-Schnitt: Trend', ['normal', 'reverse'].map(v => c.priceFor_({ trend: 1.63, avg30: 0, 'trend-holo': 41.05 }, v)), [1.63, 41.05]);
+  eq('nur Holo-Preis: Holo-Karte nimmt ihn', c.priceFor_({ 'avg30-holo': 4 }, 'holo'), 4);
   ok('Gruppen zählt mit', groupBy(env, 'swsh3-025|reverse|')['Anzahl'] === 1 && groupBy(env, 'swsh3-025|normal|')['Anzahl'] === 2);
   r = env.uiCall('editEntry', rev.eid, { variant: 'normal' });
   d = env.data();
