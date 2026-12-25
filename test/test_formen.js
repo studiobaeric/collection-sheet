@@ -158,13 +158,8 @@ t.section('CSV und Formenliste');
   eq('parseDexText_ liest Kennungen als Nummern', J(c.parseDexText_('6_2 25')), '[6,25]');
 }
 
-// ---------------------------------------------------------------------------
-t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
-{
-  const env = H.createEnv({ files: ['Code.gs'] });
-  const c = env.ctx;
-  // Auszüge der echten PokeAPI-Dateien
-  const pokemon = `id,identifier,species_id,height,weight,base_experience,order,is_default
+// Auszüge der echten PokeAPI-Dateien: mehrere Formen einer Region (#89, #92)
+const REG_POKEMON = `id,identifier,species_id,height,weight,base_experience,order,is_default
 128,tauros,128,14,884,172,209,1
 10250,tauros-paldea-combat-breed,128,14,1150,172,,0
 10251,tauros-paldea-blaze-breed,128,14,850,172,,0
@@ -174,7 +169,7 @@ t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
 10177,darmanitan-galar-standard,555,17,1200,168,675,0
 10178,darmanitan-galar-zen,555,17,1200,189,676,0
 `;
-  const forms = `id,identifier,form_identifier,pokemon_id,introduced_in_version_group_id,is_default,is_battle_only,is_mega,form_order,order
+const REG_FORMS = `id,identifier,form_identifier,pokemon_id,introduced_in_version_group_id,is_default,is_battle_only,is_mega,form_order,order
 128,tauros,,128,28,1,0,0,1,215
 10419,tauros-paldea-combat-breed,paldea-combat-breed,10250,25,1,0,0,2,1349
 10420,tauros-paldea-blaze-breed,paldea-blaze-breed,10251,25,1,0,0,3,1350
@@ -184,7 +179,7 @@ t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
 10336,darmanitan-galar-standard,galar-standard,10177,20,1,0,0,3,748
 10337,darmanitan-galar-zen,galar-zen,10178,20,1,1,0,4,749
 `;
-  const names = `pokemon_form_id,local_language_id,form_name,pokemon_name
+const REG_NAMES = `pokemon_form_id,local_language_id,form_name,pokemon_name
 10419,9,Paldean Form (Combat Breed),Paldean Tauros (Combat Breed)
 10420,9,Paldean Form (Blaze Breed),Paldean Tauros (Blaze Breed)
 10421,9,Paldean Form (Aqua Breed),Paldean Tauros (Aqua Breed)
@@ -195,7 +190,13 @@ t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
 10337,6,Trance-Modus,Galar Flampivian (Trance)
 10337,9,Zen Mode,Zen Galarian Darmanitan
 `;
-  const rows = c.dexFormsFromCsv_(forms, pokemon, names, []);
+
+// ---------------------------------------------------------------------------
+t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
+{
+  const env = H.createEnv({ files: ['Code.gs'] });
+  const c = env.ctx;
+  const rows = c.dexFormsFromCsv_(REG_FORMS, REG_POKEMON, REG_NAMES, []);
   const by = {};
   rows.forEach(r => { by[r.key] = r; });
   eq('deutsche Namen der Tauros-Rassen', ['combat', 'blaze', 'aqua'].map(b => by['tauros-paldea-' + b + '-breed'].de),
@@ -212,6 +213,73 @@ t.section('Mehrere Formen einer Region (#89: Paldea-Tauros, Galar-Flampivian)');
   eq('Galarian Darmanitan VMAX', f('Galarian Darmanitan VMAX', 555), galar);
   // Zeilen aus dem Blatt kommen in Blattreihenfolge und mit der Form als Zahl: die kleinste Formnummer gewinnt
   eq('Reihenfolge egal', f('Paldea-Tauros', 128, rows.slice().reverse()), combat);
+}
+
+// ---------------------------------------------------------------------------
+t.section('Rasse von Paldea-Tauros am Kartentyp (#92)');
+{
+  const tail = s => s.split('\n').slice(1).join('\n');
+  const d = db();
+  const tauros = (id, de, en, types) => {
+    d['de/cards/' + id] = H.card(id, 'de', { name: de, dexId: [128], types: [types[0]] });
+    d['en/cards/' + id] = H.card(id, 'en', { name: en, dexId: [128], types: [types[1]] });
+  };
+  tauros('swsh3-201', 'Paldea-Tauros', 'Paldean Tauros', ['Feuer', 'Fire']);
+  tauros('swsh3-202', 'Paldea-Tauros', 'Paldean Tauros', ['Wasser', 'Water']);
+  tauros('swsh3-203', 'Paldea-Tauros-ex', 'Paldean Tauros ex', ['Kampf', 'Fighting']);
+  tauros('swsh3-204', 'Tauros', 'Tauros', ['Farblos', 'Colorless']);
+  const env = H.createEnv({ db: d });
+  env.http = http({ pokemon: POKEMON + tail(REG_POKEMON), pokemon_forms: FORMS + tail(REG_FORMS), pokemon_form_names: NAMES + tail(REG_NAMES) });
+  const c = env.ctx;
+  c.setupAll_();
+  const tok = key => String(env.objects('Pokédex-Formen').find(o => o.PokeAPI === key).Kennung);
+  const combat = tok('tauros-paldea-combat-breed'), blaze = tok('tauros-paldea-blaze-breed'), aqua = tok('tauros-paldea-aqua-breed');
+  ok('Formen geladen', [combat, blaze, aqua].join() === '128_2,128_3,128_4', [combat, blaze, aqua]);
+  const known = id => String(env.objects('Pokédex-Nummern').find(o => o['Karten-ID'] === id)['Pokédex-Nr.']);
+  const inE = id => String(env.objects('Pokédex-Nummern').find(o => o['Sammlung: Karte'] === id)['Sammlung: Pokédex-Nr.']);
+  const ids = ['swsh3-201', 'swsh3-202', 'swsh3-203', 'swsh3-204'];
+
+  const a = add(env, 'swsh3-201');
+  add(env, 'swsh3-203');
+  add(env, 'swsh3-204');
+  // Kartenscanner: Seite mit der Wasser-Karte
+  const inbox = env.ss.getSheetByName('Kartenscanner-Eingang');
+  inbox.appendRow(['t92', 'anfrage', 1, 1, Date.now(), '~' + J({ aktion: 'seite', rid: 'p92', ops: [{ op: 'neu', id: 'swsh3-202', variant: 'base', cond: '', lang: 'DE', ordner: '' }] })]);
+  c.beiStrukturAenderung({ changeType: 'EDIT' });
+  const ans = inbox.getDataRange().getValues().filter(r => r[0] === 't92' && r[1] === 'antwort').map(r => String(r[5]).slice(1)).join('');
+  ok('Scanner übernimmt die Seite', ans && JSON.parse(ans).ok, ans);
+  env.lock.nested = 0; // Eingang (Dokumentsperre) und Seite (Skriptsperre) zählt die Attrappe als verschachtelt
+  eq('gemerkt (B): Feuer und Wasser als Rasse, sonst die Nummer', ids.map(known), [blaze, aqua, '128', '128']);
+  eq('Kennungen (E): Kampf-Karte Gefechtsvariante, Tauros ohne Form', ids.map(inE), [blaze, aqua, combat, '128']);
+  setBoxes(env, [false, true, false, false, false]);
+  eq('Regionalformen: jede Rasse eine Karte, Tauros bei der Grundform', [row(env, combat).Karten, row(env, blaze).Karten, row(env, aqua).Karten, row(env, '128_1').Karten], [1, 1, 1, 1]);
+  setBoxes(env, [false, false, false, false, false]);
+  eq('ohne Haken: alle vier bei Tauros', row(env, '128').Karten, 4);
+
+  // Karte von vor 1.3.5: B hat nur die Nummer, E die Gefechtsvariante -> der Preislauf trägt die Rasse nach
+  const sh = env.sheet('Pokédex-Nummern');
+  const at = id => sh.getRange('A:A').getValues().findIndex(r => r[0] === id) + 1;
+  sh.getRange(at('swsh3-201'), 2).setValue('128');
+  sh.getRange(sh.getRange('D:D').getValues().findIndex(r => r[0] === 'swsh3-201') + 1, 5).setValue(combat);
+  c.startPriceRun_();
+  eq('Preislauf: Rasse nachgetragen', [known('swsh3-201'), inE('swsh3-201')], [blaze, blaze]);
+
+  // Form von Hand gewinnt, auch nach dem nächsten Preislauf
+  env.uiCall('editEntry', a.eid, { forms: [aqua] });
+  c.startPriceRun_();
+  eq('Form von Hand bleibt', [inE('swsh3-201'), env.uiCall('getCardForms', a.gkey)[0].cur, known('swsh3-201')], [aqua, aqua, blaze]);
+
+  const fx = c.dexFormCtx_();
+  const of = (name, nr, types) => J(c.dexIdsOf_({ name, dexId: [nr], types }, fx));
+  eq('englische Karte', of('Paldean Tauros', 128, ['Water']), J([aqua]));
+  eq('Tauros ohne Regionalform bleibt Tauros, auch vom Typ Feuer', of('Tauros', 128, ['Feuer']), '[128]');
+  eq('ohne Kartentyp: die Nummer', of('Paldea-Tauros', 128, undefined), '[128]');
+  eq('andere Pokémon unverändert', of('Glurak', 6, ['Feuer']), '[6]');
+  eq('ohne Formen: die Nummer', J(c.dexIdsOf_({ name: 'Paldea-Tauros', dexId: [128], types: ['Feuer'] })), '[128]');
+  eq('B lesen: Kennung bleibt Text, Nummern als Zahl, doppelte weg', [c.dexIdList_('128_3 25'), c.dexIdList_('25 644'), c.dexIdList_(''), c.dexIdList_('128 128_3')].map(J),
+    ['["128_3",25]', '[25,644]', '[]', '[128]']);
+  ok('keine Formelfehler', !env.formulaErrors || env.formulaErrors.length === 0, env.formulaErrors);
+  ok('no nested locks', env.lock.nested === 0, env.lock);
 }
 
 // ---------------------------------------------------------------------------

@@ -8,6 +8,7 @@ import datetime
 import hashlib
 import json
 import os
+import sys
 
 import requests
 
@@ -19,11 +20,14 @@ FILES = (MODEL, INDEX)
 
 
 def default_dir():
-    """DATA_DIR, sonst unter Windows %LOCALAPPDATA%\\Kartenscanner, sonst ~/.local/share/kartenscanner"""
+    """DATA_DIR, sonst unter Windows %LOCALAPPDATA%\\Kartenscanner, auf dem Mac ~/Library/Application Support/Kartenscanner,
+    sonst ~/.local/share/kartenscanner"""
     if os.environ.get('DATA_DIR'):
         return os.environ['DATA_DIR']
     if os.environ.get('LOCALAPPDATA'):
         return os.path.join(os.environ['LOCALAPPDATA'], 'Kartenscanner')
+    if sys.platform == 'darwin':
+        return os.path.join(os.path.expanduser('~'), 'Library', 'Application Support', 'Kartenscanner')
     return os.path.join(os.path.expanduser('~'), '.local', 'share', 'kartenscanner')
 
 

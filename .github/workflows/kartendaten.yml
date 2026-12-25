@@ -2,9 +2,12 @@
 # Job „daten“: Bildmodell (DINOv2 als ONNX, nur beim ersten Mal gewandelt) und Vergleichsdatenbank aller englischen
 # tcgdex-Karten in den Release „kartendaten“ (Vorabversion, nie „Latest“). Jeder Lauf ergänzt nur neue Karten und hört
 # nach 290 Minuten auf; der nächste macht dort weiter. Der Kartenscanner lädt die Dateien von dort.
-# Job „exe“: baut den Kartenscanner für Windows, prüft ihn mit einer echten Karte und legt ihn als Artefakt ab. Bei
+# Job „exe“: baut den Kartenscanner für Windows (Kartenscanner.exe) und für Macs mit Apple-Chip (Kartenscanner-mac.zip,
+# #95; als ZIP, damit das Ausführungsrecht den Download übersteht), prüft ihn mit einer echten Karte und legt ihn als Artefakt ab. Bei
 # einem Versions-Tag (v…) hängt er ihn auch an dessen Release. Von Hand mit dem Feld „release“ (z. B. v1.3.0) baut er
-# den Code dieses Tags und hängt die Exe an den schon vorhandenen Release.
+# den Code dieses Tags und hängt die Exe an den schon vorhandenen Release. Alle anderen Builds (Versions-Branch, von
+# Hand ohne „release“) hängen die Exe an den Vorab-Release „kartenscanner-test“: Release-Dateien laden über GitHubs
+# Download-Netz deutlich schneller als Artefakte, und der Link bleibt immer derselbe.
 # Läuft bei Änderungen an server/ auf einem Versions-Branch, bei jedem Versions-Tag, von Hand und einmal pro Woche (das
 # erst, wenn diese Datei auf main liegt).
 name: Kartendaten
@@ -83,7 +86,19 @@ jobs:
   exe:
     needs: daten
     if: github.event_name != 'schedule'
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            exe: Kartenscanner.exe
+            datei: Kartenscanner.exe
+            artefakt: Kartenscanner-windows
+          - os: macos-latest   # Apple-Chip (arm64)
+            exe: Kartenscanner
+            datei: Kartenscanner-mac.zip
+            artefakt: Kartenscanner-mac
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
       contents: write
@@ -111,10 +126,12 @@ jobs:
           fi
           python -c "import json, os; json.dump({'id': os.environ['GOOGLE_ID'], 'secret': os.environ['GOOGLE_SECRET']}, open('scanner/google_client.json', 'w'))"
           if grep -q verschluesseln scanner/tabelle.py; then   # ältere Tags (bis v1.3.2) kennen das noch nicht
-            python -c "from scanner import tabelle as t; assert t.entschluesseln(t.verschluesseln('probe')) == 'probe'; print('DPAPI ok')"
+            python -c "from scanner import tabelle as t; v = t.verschluesseln('probe'); assert t.entschluesseln(v) == 'probe'; print('Token-Speicher ok:', v[:15])"
           fi
-      - name: Kartenscanner.exe bauen
-        run: pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime --add-data scanner/static:scanner/static --add-data scanner/google_client.json:scanner kartenscanner.py
+      - name: Kartenscanner bauen
+        run: |
+          pyinstaller --noconfirm --onefile --console --name Kartenscanner --collect-data rapidocr_onnxruntime --add-data scanner/static:scanner/static --add-data scanner/google_client.json:scanner kartenscanner.py
+          if [ "$RUNNER_OS" = macOS ]; then (cd dist && ditto -c -k --keepParent Kartenscanner Kartenscanner-mac.zip); fi
       - name: Mit einer echten Karte prüfen (Ordner mit Umlaut)
         env:
           DATA_DIR: ${{ runner.temp }}/kartendaten
@@ -122,7 +139,7 @@ jobs:
           fotos="$RUNNER_TEMP/Fotos Größe"
           mkdir -p "$fotos"
           curl -sSfL -o "$fotos/furret.jpg" https://assets.tcgdex.net/en/swsh/swsh3/136/high.jpg
-          ./dist/Kartenscanner.exe "$fotos" "$RUNNER_TEMP/ergebnis.json"
+          ./dist/${{ matrix.exe }} "$fotos" "$RUNNER_TEMP/ergebnis.json"
           python - "$RUNNER_TEMP/ergebnis.json" "$DATA_DIR/kartendaten.json" <<'EOF'
           import json, sys
           res = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -136,7 +153,7 @@ jobs:
         env:
           DATA_DIR: ${{ runner.temp }}/kartendaten
         run: |
-          ./dist/Kartenscanner.exe --ohne-browser > "$RUNNER_TEMP/scanner.log" 2>&1 &
+          ./dist/${{ matrix.exe }} --ohne-browser > "$RUNNER_TEMP/scanner.log" 2>&1 &
           state() { curl -sf -X POST -H 'X-Kartenscanner: 1' -H 'Content-Type: application/json' -d '{}' http://127.0.0.1:8770/api/zustand; }
           # grep ohne -q: -q hört beim ersten Treffer auf zu lesen, curl kann dann nicht fertig schreiben (Exit 23),
           # und mit pipefail scheitert der Schritt, obwohl die Seite stimmt
@@ -152,11 +169,11 @@ jobs:
           curl -sSfk https://127.0.0.1:8771/ | grep 'Kartenscanner' > /dev/null
           curl -sSfk -o /dev/null https://127.0.0.1:8771/ca.crt
           test "$(curl -sk -o /dev/null -w '%{http_code}' -X POST https://127.0.0.1:8771/api/start)" = 403
-          taskkill //F //T //IM Kartenscanner.exe || true
+          if [ "$RUNNER_OS" = Windows ]; then taskkill //F //T //IM Kartenscanner.exe || true; else pkill -f dist/Kartenscanner || true; fi
       - uses: actions/upload-artifact@v4
         with:
-          name: Kartenscanner-windows
-          path: server/dist/Kartenscanner.exe
+          name: ${{ matrix.artefakt }}
+          path: server/dist/${{ matrix.datei }}
           retention-days: 30
       - name: An den Release hängen
         if: inputs.release || startsWith(github.ref, 'refs/tags/v')
@@ -164,4 +181,20 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ inputs.release || github.ref_name }}
-        run: gh release upload "$TAG" dist/Kartenscanner.exe --clobber
+        run: gh release upload "$TAG" dist/${{ matrix.datei }} --clobber
+      - name: An den Test-Release hängen
+        if: ${{ !inputs.release && !startsWith(github.ref, 'refs/tags/v') }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        # vom GITHUB_TOKEN angelegt: startet release.yml nicht; nie „Latest“, die Tabellen lesen ohnehin channel.json
+        run: |
+          notes="Testversion des Kartenscanners, noch nicht veröffentlicht. Gebaut aus ${GITHUB_SHA::7} (${GITHUB_REF_NAME}) am $(date -u '+%Y-%m-%d %H:%M') UTC. Jeder neue Test-Build ersetzt Kartenscanner.exe (Windows) und Kartenscanner-mac.zip (Mac mit Apple-Chip) hier."
+          if gh release view kartenscanner-test > /dev/null 2>&1; then
+            gh release edit kartenscanner-test --notes "$notes"
+          else
+            # Windows und Mac laufen gleichzeitig: hat der andere ihn eben angelegt, reicht das
+            gh release create kartenscanner-test --prerelease --latest=false --target "$GITHUB_SHA" --title 'Kartenscanner (Testversion)' --notes "$notes" \
+              || gh release view kartenscanner-test > /dev/null
+          fi
+          gh release upload kartenscanner-test dist/${{ matrix.datei }} --clobber

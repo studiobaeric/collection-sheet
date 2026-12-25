@@ -2,8 +2,8 @@
 
 Anmelden: Googles Datei-Auswahl für Desktop-Programme öffnet sich im Browser (Anmeldung.start); man wählt seine
 Sammlung, Google leitet an die PC-Seite zurück (127.0.0.1, Anmeldung.fertig). Der Scanner hat danach nur das Recht
-drive.file: Zugriff auf diese eine Tabelle, auf nichts sonst. Das Refresh-Token liegt mit Windows-DPAPI verschlüsselt
-in den Einstellungen (verschluesseln).
+drive.file: Zugriff auf diese eine Tabelle, auf nichts sonst. Das Refresh-Token liegt unter Windows mit DPAPI
+verschlüsselt in den Einstellungen, auf dem Mac im Schlüsselbund (verschluesseln, #95).
 
 Anfragen (Tabelle.call): Der Scanner hängt sie über die Sheets-API als Zeilen an das versteckte Blatt
 Kartenscanner-Eingang (ID, 'anfrage', Teil, Teile, Zeit, '~' + Stück des JSON {aktion, …}). Das Sheet beantwortet
@@ -17,7 +17,10 @@ import base64
 import hashlib
 import json
 import os
+import re
 import secrets
+import subprocess
+import sys
 import threading
 import time
 import urllib.parse
@@ -84,10 +87,27 @@ def _dpapi(data, protect):
         ctypes.windll.kernel32.LocalFree(ctypes.cast(out.pbData, ctypes.c_void_p))
 
 
+def _security(args, stdin=None):
+    r = subprocess.run(['/usr/bin/security'] + args, input=stdin, capture_output=True, text=True, timeout=30)
+    if r.returncode or r.stderr.strip():
+        raise OSError('Schlüsselbund: ' + (r.stderr or r.stdout).strip()[:200])
+    return r.stdout
+
+
+KEYCHAIN = ['-s', 'Kartenscanner', '-a', 'google']
+
+
 def verschluesseln(text):
-    if os.name != 'nt':  # shortcut: ohne Windows (Tests, Entwicklung) unverschlüsselt; die exe läuft nur unter Windows
-        return 'klar:' + text
-    return 'dpapi:' + base64.b64encode(_dpapi(text.encode('utf-8'), True)).decode('ascii')
+    if os.name == 'nt':
+        return 'dpapi:' + base64.b64encode(_dpapi(text.encode('utf-8'), True)).decode('ascii')
+    if sys.platform == 'darwin':
+        if not re.fullmatch(r'[\w./~+=-]+', text):  # in `security -i` wird quotiert; Google-Tokens haben nur diese Zeichen
+            raise ValueError('Token mit unerwarteten Zeichen')
+        # über `security -i` (Befehl auf stdin), damit das Token nie in der Prozessliste steht; Einträge, die `security`
+        # anlegt, liest es danach ohne Rückfrage wieder
+        _security(['-i'], 'add-generic-password -U %s -w "%s"\n' % (' '.join(KEYCHAIN), text))
+        return 'schluesselbund:'
+    return 'klar:' + text  # shortcut: unter Linux (Tests, Entwicklung) unverschlüsselt; gebaut wird nur für Windows und Mac
 
 
 def entschluesseln(s):
@@ -96,6 +116,8 @@ def entschluesseln(s):
         return rest
     if art == 'dpapi':
         return _dpapi(base64.b64decode(rest), False).decode('utf-8')
+    if art == 'schluesselbund':
+        return _security(['find-generic-password'] + KEYCHAIN + ['-w']).strip()
     raise ValueError('unbekanntes Format')
 
 

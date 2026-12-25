@@ -222,6 +222,13 @@ def pc_handler(scanner, info):
             'nahUmriss': lambda d: s.set_quad(d['seite'], d['i'], d['quad'], nah=True),
             'karteLoeschen': lambda d: s.delete_card(d['seite'], d['i']),
             'faecher': lambda d: s.set_slots(d['seite'], d['faecher']),
+            'ordner': lambda d: s.binder_view(d['ordner']),
+            'ordnerAktion': lambda d: s.binder_action(d['ordner'], d['aktion'], d.get('seite') or ''),
+            'fehlendOk': lambda d: s.set_missing_ok(d['seite'], d['karte'], d.get('ok', True)),
+            'ausAndererSeite': lambda d: s.take_from_other(d['seite'], d['i']),
+            'ordnerReihenfolge': lambda d: s.binder_reorder(d['ordner'], d.get('seiten') or []),
+            'ordnerLoeschenInfo': lambda d: s.binder_delete_info(d['ordner']),
+            'ordnerLoeschen': lambda d: s.binder_delete(d['ordner'], d.get('wahl', ''), d.get('name', '')),
             'abschluss': lambda d: s.closing(d['lauf']),
             'abschliessen': lambda d: s.close(d['lauf'], d.get('wahl', 'behalten'), d.get('einzeln'), d.get('fehlend')),
             'beenden': lambda d: s.close_simple(d['lauf']),
@@ -242,10 +249,9 @@ def pc_handler(scanner, info):
                 return self._send(200, qr, 'image/svg+xml')
             if path == '/google':  # Rückleitung von Google; state schützt vor fremden Aufrufen (Anmeldung.fertig)
                 try:
-                    name = s.google_fertig(self.query)
-                    text = 'Angemeldet. Der Kartenscanner schreibt jetzt in „%s“.' % (name or 'deine Tabelle')
-                    if s.sheet_error:
-                        text += ' ' + s.sheet_error
+                    s.google_fertig(self.query)
+                    text = ('Angemeldet. Der Kartenscanner verbindet sich jetzt mit der gewählten Tabelle; ob sie '
+                            'antwortet, siehst du oben im Kartenscanner.')
                 except (app.Fehler, tabelle.Fehler) as e:
                     text = str(e)
                 page = ('<!DOCTYPE html><meta charset="utf-8"><title>Kartenscanner</title><body style="font:16px sans-serif;'
