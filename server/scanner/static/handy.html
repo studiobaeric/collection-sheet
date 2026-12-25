@@ -74,6 +74,12 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
 #check { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 16px max(16px, env(safe-area-inset-bottom)); background: rgba(0,0,0,.88); display: none; font-size: 18px; }
 #check .row { display: flex; gap: 10px; }
 #check button { text-align: center; margin: 8px 0 0; }
+#mini { position: absolute; right: 10px; top: calc(max(8px, env(safe-area-inset-top)) + 54px); width: 96px; height: 128px; border-radius: 8px;
+  overflow: hidden; background: #000; border: 2px solid rgba(255,255,255,.7); display: none; }
+#miniImg { width: 100%; height: 100%; object-fit: contain; display: block; }
+#ovMini polygon { fill: rgba(92, 201, 123, .2); stroke: var(--ok); stroke-width: 2px; }
+#miniText { position: absolute; right: 3px; bottom: 3px; min-width: 20px; padding: 0 5px; border-radius: 10px; background: var(--acc); color: #111;
+  font-size: 13px; font-weight: 700; text-align: center; }
 #flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .25s; }
 #nolive { position: absolute; left: 16px; right: 16px; top: 30%; text-align: center; display: none; }
 #blur { position: absolute; left: 50%; top: 40%; transform: translateX(-50%); padding: 8px 14px; border-radius: 10px;
@@ -151,6 +157,7 @@ svg.ov polygon { fill: rgba(255, 203, 5, .12); stroke: var(--acc); stroke-width:
   <img id="still" alt="">
   <svg id="ovStill" class="ov"></svg>
   <div id="flash"></div>
+  <div id="mini" onclick="openCheck(st.mini)"><img id="miniImg" alt=""><svg id="ovMini" class="ov"></svg><span id="miniText"></span></div>
   <div id="blur">Unscharf: ruhig halten oder etwas weiter weg</div>
   <button id="blackBtn" onclick="togglePaint()">Kein Kamerabild? Hier tippen</button>
   <div id="nolive"><p id="noliveText"></p><button class="main" onclick="$('file').click()">Kamera-App öffnen</button></div>
@@ -220,7 +227,7 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const MIN_SIDE = 1920;       // darunter liest der Scanner kleine Nummern schlecht (#70: rot anzeigen)
 const HOLD_MS = 1000;        // so lange muss das Bild ruhig sein, bevor der Scanner selbst auslöst
-const CHECK_MS = 2000;       // so lange zeigt die Seite das Foto mit den gefundenen Karten
+const MINI_MS = 5000;        // so lange bleibt das Foto klein in der Ecke, nachdem der PC geantwortet hat
 const RES = { width: { ideal: 4096 }, height: { ideal: 3072 } };   // fürs Foto
 const LIVE = { width: { ideal: 1920 }, height: { ideal: 1440 } };  // Livebild: volle Auflösung kostet viel Strom (#85)
 const VIDEO = Object.assign({ facingMode: { ideal: 'environment' } }, LIVE);
@@ -350,6 +357,7 @@ function enterRun(l, target) {
   st.status = null;
   st.target = target || null;
   $('camTitle').textContent = runName(l);
+  $('mini').style.display = 'none';
   show('cam');
   refresh();
 }
@@ -699,74 +707,101 @@ $('file').addEventListener('change', () => {
   if (f) send(f);
 });
 
-/** Foto ans PC: zeigt es mit den gefundenen Karten, bis man weitermacht (oder nach 2 s von selbst) */
-async function send(blob) {
-  const t = st.target;
-  const url = URL.createObjectURL(blob);
-  st.checking = true;
-  st.last = { blob: blob, url: url, target: t, seite: null };
-  $('still').src = url;
-  $('still').style.display = 'block';
-  $('blur').style.display = 'none';
-  $('ovStill').innerHTML = '';
-  $('check').style.display = 'block';
-  $('bottom').style.display = 'none';
-  $('checkBtns').style.display = 'none';
-  $('checkDel').textContent = 'Löschen';
-  $('checkNext').textContent = 'Weiter';
-  $('checkText').textContent = 'Wird gesendet …';
+/** Foto ans PC. Die Kamera ist gleich wieder frei: das Foto steht klein in der Ecke und bekommt dort seine Umrisse.
+ *  Groß stehen bleibt es nur, wenn es unscharf ist, keine Karte gefunden wurde oder das Senden nicht klappt */
+function send(blob, t = st.target) {
+  const job = { blob: blob, url: URL.createObjectURL(blob), target: t, seite: null, res: null, failed: '' };
+  setTarget(null);
+  showMini(job);
+  st.pending++;
+  // nacheinander senden, damit die Seiten in der Reihenfolge der Fotos ankommen
+  st.sending = (st.sending || Promise.resolve()).then(() => upload(job));
+}
+
+async function upload(job) {
+  const t = job.target, nah = !!(t && t.art === 'nah');
   const params = { lauf: st.lauf.id };
   if (t) {
     params.seite = t.seite;
-    if (t.art === 'nah') params.nah = t.karte;
+    if (nah) params.nah = t.karte;
     if (t.id) params.anfrage = t.id;
   }
-  st.pending++;
   try {
-    const res = await apiRaw('foto', blob, params);
-    st.last.seite = res.seite;
-    if (!(t && t.art === 'nah')) st.thumbs[res.seite] = url;
-    createImageBitmap(blob).then((b) => { showRes([b.width, b.height]); b.close(); }).catch(() => {});
-    $('still').onload = () => draw($('ovStill'), $('still'), res.umrisse);
-    if ($('still').complete) draw($('ovStill'), $('still'), res.umrisse);
-    $('checkText').innerHTML = t && t.art === 'nah' ? 'Nahaufnahme gesendet.' :
-      '<b>Seite ' + res.nr + '</b> · ' + (res.umrisse.length === 1 ? '1 Karte' : res.umrisse.length + ' Karten') + ' gefunden' +
-      (res.umrisse.length ? '' : '<br>Keine Karte gefunden: leere Seite? Sonst löschen und noch einmal.') +
-      (res.unscharf ? '<br><span class="err">Unscharf: Die Nummern sind kaum lesbar. Lieber löschen und noch einmal.</span>' : '');
-    $('checkDel').style.display = t && t.art === 'nah' ? 'none' : '';
-    setTarget(null);
+    const res = await apiRaw('foto', job.blob, params);
+    job.res = res;
+    job.seite = res.seite;
+    if (!nah) st.thumbs[res.seite] = job.url;
+    createImageBitmap(job.blob).then((b) => { showRes([b.width, b.height]); b.close(); }).catch(() => {});
     refresh();
-    if (res.unscharf) $('checkBtns').style.display = 'flex';  // bleibt stehen, bis man löscht oder weitermacht
-    else st.checkTimer = setTimeout(closeCheck, CHECK_MS);
   } catch (e) {
-    $('checkText').innerHTML = '<span class="err">' + esc(e.message) + '</span>';
-    $('checkBtns').style.display = 'flex';
-    $('checkDel').style.display = '';
-    $('checkDel').textContent = 'Verwerfen';
-    $('checkNext').textContent = 'Nochmal senden';
-    st.last.failed = true;
+    job.failed = e.message;
   } finally {
     st.pending--;
   }
+  if (st.mini === job) showMini(job);
+  if (job.failed || job.res.unscharf || (!nah && !job.res.umrisse.length) || st.last === job) openCheck(job);
 }
 
-// Tippen hält das Foto fest: dann Löschen oder Weiter. Und startet die Kamera, falls das Handy sie nicht selbst gestartet hat
-$('cam').addEventListener('click', (ev) => {
+/** Das Foto klein in der Ecke: „…“ beim Senden, dann die Zahl der Karten. Antippen zeigt es groß */
+function showMini(job) {
+  st.mini = job;
+  clearTimeout(st.miniTimer);
+  const img = $('miniImg'), paint = () => draw($('ovMini'), img, job.res ? job.res.umrisse : []);
+  $('mini').style.display = 'block';
+  if (img.getAttribute('src') !== job.url) { $('ovMini').innerHTML = ''; img.onload = paint; img.src = job.url; } else paint();
+  $('miniText').textContent = job.failed ? '!' : !job.res ? '…' : job.target && job.target.art === 'nah' ? '✓' : String(job.res.umrisse.length);
+  if (job.res) st.miniTimer = setTimeout(() => { if (st.mini === job) $('mini').style.display = 'none'; }, MINI_MS);
+}
+
+/** Foto groß mit den gefundenen Karten, bis man löscht oder weitermacht */
+function openCheck(job) {
+  if (!job) return;
+  const nah = !!(job.target && job.target.art === 'nah'), still = $('still');
+  st.last = job;
+  st.checking = true;
+  clearTimeout(st.miniTimer);
+  $('mini').style.display = 'none';
+  $('ovStill').innerHTML = '';
+  still.onload = () => { if (job.res) draw($('ovStill'), still, job.res.umrisse); };
+  if (still.getAttribute('src') !== job.url) still.src = job.url; else still.onload();
+  still.style.display = 'block';
+  $('blur').style.display = 'none';
+  $('check').style.display = 'block';
+  $('bottom').style.display = 'none';
+  $('checkBtns').style.display = 'flex';
+  $('checkDel').style.display = nah || !job.res ? 'none' : '';
+  $('checkDel').textContent = 'Löschen';
+  $('checkNext').textContent = 'Weiter';
+  const res = job.res;
+  if (job.failed) {
+    $('checkText').innerHTML = '<span class="err">' + esc(job.failed) + '</span>';
+    $('checkDel').style.display = '';
+    $('checkDel').textContent = 'Verwerfen';
+    $('checkNext').textContent = 'Nochmal senden';
+  } else if (!res) {
+    $('checkText').textContent = 'Wird gesendet …';
+  } else {
+    $('checkText').innerHTML = nah ? 'Nahaufnahme gesendet.' :
+      '<b>Seite ' + res.nr + '</b> · ' + (res.umrisse.length === 1 ? '1 Karte' : res.umrisse.length + ' Karten') + ' gefunden' +
+      (res.umrisse.length ? '' : '<br>Keine Karte gefunden: leere Seite? Sonst löschen und noch einmal.') +
+      (res.unscharf ? '<br><span class="err">Unscharf: Die Nummern sind kaum lesbar. Lieber löschen und noch einmal.</span>' : '');
+  }
+}
+
+// Startet die Kamera, falls das Handy sie nicht selbst gestartet hat
+$('cam').addEventListener('click', () => {
   if (st.stream && $('video').paused) $('video').play().catch(() => {});
-  if (!st.checking || ev.target.closest('#check button')) return;
-  clearTimeout(st.checkTimer);
-  if (st.last && st.last.seite) $('checkBtns').style.display = 'flex';
 });
 
 function closeCheck() {
-  clearTimeout(st.checkTimer);
-  const failed = st.last && st.last.failed ? st.last.blob : null;
+  const job = st.last;
+  st.last = null;
   st.checking = false;
   $('still').style.display = 'none';
   $('ovStill').innerHTML = '';
   $('check').style.display = 'none';
   $('bottom').style.display = '';
-  if (failed) { st.last = null; send(failed); }
+  if (job && job.failed) send(job.blob, job.target);
 }
 
 async function checkDelete() {
