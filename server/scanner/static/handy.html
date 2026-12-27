@@ -236,7 +236,8 @@ const PAINT_KEY = 'kartenscanner-malen';  // dieses Handy zeigt das <video> schw
 const CAM_KEY = 'kartenscanner-kamera';  // am Handy gewählte Rückkamera (#79)
 
 const st = { view: 'start', info: null, lauf: null, status: null, auto: true, target: null, thumbs: {}, stream: null,
-  busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [] };
+  busy: false, shooting: false, poll: null, lock: null, faecher: 9, upd: null, last: null, pending: 0, seen: {}, reqList: [],
+  later: [], inflight: {} };
 const live = { quads: [], prev: null, since: 0, armed: true, shotSig: null, sig: null, timer: null, active: 0, idleSig: null };
 
 // ---------------------------------------------------------------- Verbindung zum PC
@@ -358,6 +359,8 @@ function enterRun(l, target) {
   st.target = target || null;
   $('camTitle').textContent = runName(l);
   $('mini').style.display = 'none';
+  st.later = [];
+  if (st.checking) closeCheck();  // ein großes Foto aus dem vorigen Scan
   show('cam');
   refresh();
 }
@@ -711,6 +714,7 @@ $('file').addEventListener('change', () => {
  *  Groß stehen bleibt es nur, wenn es unscharf ist, keine Karte gefunden wurde oder das Senden nicht klappt */
 function send(blob, t = st.target) {
   const job = { blob: blob, url: URL.createObjectURL(blob), target: t, seite: null, res: null, failed: '' };
+  if (t && t.id) st.inflight[t.id] = true;  // die Anfrage nicht wieder anbieten, solange ihr Foto unterwegs ist
   setTarget(null);
   showMini(job);
   st.pending++;
@@ -726,26 +730,36 @@ async function upload(job) {
     if (nah) params.nah = t.karte;
     if (t.id) params.anfrage = t.id;
   }
-  try {
-    const res = await apiRaw('foto', job.blob, params);
-    job.res = res;
-    job.seite = res.seite;
-    if (!nah) st.thumbs[res.seite] = job.url;
-    createImageBitmap(job.blob).then((b) => { showRes([b.width, b.height]); b.close(); }).catch(() => {});
-    refresh();
-  } catch (e) {
-    job.failed = e.message;
-  } finally {
-    st.pending--;
+  // Klappt das Senden nicht, wartet die Reihe auf „Nochmal senden“ oder „Verwerfen“: so bleibt die Reihenfolge der Seiten
+  while (!job.res) {
+    try {
+      job.res = await apiRaw('foto', job.blob, params);
+    } catch (e) {
+      job.failed = e.message;
+      if (st.mini === job) showMini(job);
+      openCheck(job);
+      const again = await new Promise((ok) => { job.decide = ok; });
+      job.failed = '';
+      if (!again) break;
+      if (st.mini === job) showMini(job);
+    }
   }
+  st.pending--;
+  const res = job.res;
+  if (!res) return;  // verworfen
+  job.seite = res.seite;
+  if (!nah) st.thumbs[res.seite] = job.url;
+  createImageBitmap(job.blob).then((b) => { showRes([b.width, b.height]); b.close(); }).catch(() => {});
+  refresh();
   if (st.mini === job) showMini(job);
-  if (job.failed || job.res.unscharf || (!nah && !job.res.umrisse.length) || st.last === job) openCheck(job);
+  if (res.unscharf || (!nah && !res.umrisse.length) || st.last === job) openCheck(job);
 }
 
 /** Das Foto klein in der Ecke: „…“ beim Senden, dann die Zahl der Karten. Antippen zeigt es groß */
 function showMini(job) {
   st.mini = job;
   clearTimeout(st.miniTimer);
+  if (st.checking) { $('mini').style.display = 'none'; return; }  // ein Foto ist groß offen
   const img = $('miniImg'), paint = () => draw($('ovMini'), img, job.res ? job.res.umrisse : []);
   $('mini').style.display = 'block';
   if (img.getAttribute('src') !== job.url) { $('ovMini').innerHTML = ''; img.onload = paint; img.src = job.url; } else paint();
@@ -756,6 +770,10 @@ function showMini(job) {
 /** Foto groß mit den gefundenen Karten, bis man löscht oder weitermacht */
 function openCheck(job) {
   if (!job) return;
+  if (st.checking && st.last !== job) {  // erst das offene Foto abschließen, dann dieses
+    if (st.later.indexOf(job) < 0) st.later.push(job);
+    return;
+  }
   const nah = !!(job.target && job.target.art === 'nah'), still = $('still');
   st.last = job;
   st.checking = true;
@@ -801,14 +819,23 @@ function closeCheck() {
   $('ovStill').innerHTML = '';
   $('check').style.display = 'none';
   $('bottom').style.display = '';
-  if (job && job.failed) send(job.blob, job.target);
+  if (job && job.failed) job.decide(true);  // nochmal senden, an derselben Stelle der Reihe
+  if (st.later.length) openCheck(st.later.shift());
 }
 
 async function checkDelete() {
-  const id = st.last && !st.last.failed ? st.last.seite : null;
-  st.last = null;  // ein nicht gesendetes Foto wird einfach verworfen
-  live.armed = true;  // dieselbe Seite gleich noch einmal, auch von selbst, nach einer Sekunde Ruhe
-  live.since = Date.now();
+  const job = st.last, latest = job === st.mini;  // kam danach kein Foto mehr, ist noch dieselbe Seite im Bild
+  const id = job && !job.failed ? job.seite : null;
+  st.last = null;
+  if (job && job.failed) {  // ein nicht gesendetes Foto wird einfach verworfen
+    if (job.target) delete st.inflight[job.target.id];
+    setTarget(st.target || (latest ? job.target : null));  // sein Ziel (Nahaufnahme, Seite neu) gilt fürs nächste Foto
+    job.decide(false);
+  }
+  if (latest) {  // dieselbe Seite gleich noch einmal, auch von selbst, nach einer Sekunde Ruhe
+    live.armed = true;
+    live.since = Date.now();
+  }
   closeCheck();
   if (id) await del(id);
 }
@@ -878,7 +905,7 @@ function renderStrip() {
 /** In der Kamera: Anfragen dieses Scans und anderer Scans (die mit ihrem Scan) als Leiste mit „Los“ */
 function renderReqs() {
   const s = st.status;
-  st.reqList = (s ? s.anfragen.concat(s.andere || []) : []).filter((r) => !st.target || st.target.id !== r.id);
+  st.reqList = (s ? s.anfragen.concat(s.andere || []) : []).filter((r) => !(st.target && st.target.id === r.id) && !st.inflight[r.id]);
   $('reqs').innerHTML = st.reqList.map((r, i) => '<div class="req"><span>PC: ' + esc(r.text) + (r.lauf ? ' (' + esc(runName(r.lauf)) + ')' : '') +
     '</span><button onclick="takeReq(' + i + ')">Los</button></div>').join('');
 }
@@ -959,7 +986,7 @@ async function replaces(id, stored) {
 // ---------------------------------------------------------------- Fertig
 
 async function finishRun() {
-  if (st.pending) { alertMsg('Einen Moment, ein Foto wird noch gesendet.'); return; }
+  if (st.pending) { alertMsg('Einen Moment, ein Foto ist noch nicht beim PC.'); return; }
   await refresh();
   const s = st.status;
   if (!s) return;
@@ -982,7 +1009,7 @@ async function confirmFinish() {
 }
 
 function leaveCam() {
-  if (st.pending) { alertMsg('Einen Moment, ein Foto wird noch gesendet.'); return; }
+  if (st.pending) { alertMsg('Einen Moment, ein Foto ist noch nicht beim PC.'); return; }
   goStart();
 }
 

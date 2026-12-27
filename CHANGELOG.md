@@ -11,6 +11,7 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 
 - Preis ist der 30-Tage-Schnitt von Cardmarket statt des Trends
 - Preisänderung 7/30/90 Tage: erst nach so vielen Tagen vergleichbar
+- Kamera am Handy nach dem Foto sofort frei, Foto klein in der Ecke
 
 ## [1.3.5] – 2026-12-25
 
