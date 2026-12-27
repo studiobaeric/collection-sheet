@@ -1,5 +1,5 @@
 /* ==========================================================================
- *  Pokémon-Sammlung · Version 1.3.5
+ *  Pokémon-Sammlung · Version 1.3.6
  *  https://github.com/studiobaeric/collection-sheet
  * ========================================================================== */
 
@@ -34,7 +34,7 @@
 const API = 'https://api.tcgdex.net/v2/';
 
 // Version dieses Codes (Releases auf GitHub, siehe Update.gs). Vorabversionen z. B. '1.1.0-beta.1'.
-const TOOL_VERSION = '1.3.5';
+const TOOL_VERSION = '1.3.6';
 
 const SHEETS = {
   dash: 'Dashboard',
@@ -2970,7 +2970,7 @@ function setupViewSheet_(ss, keepControls) {
   sh.getRange('H6:I').setNumberFormat(EUR_FORMAT);
   sh.getRange('J6:J').setNumberFormat(SIGNED_EUR_FORMAT);
   sh.getRange('K6:K').setNumberFormat(SIGNED_PCT_FORMAT);
-  sh.getRange('J5').setNote('Veränderung des Trendpreises einer Karte in den letzten ' + VIEW_CHANGE_DAYS + ' Tagen (der Preis einer Karte, nicht mal Anzahl). ' +
+  sh.getRange('J5').setNote('Veränderung des Preises (30-Tage-Schnitt von Cardmarket) einer Karte in den letzten ' + VIEW_CHANGE_DAYS + ' Tagen (der Preis einer Karte, nicht mal Anzahl). ' +
     'Karten mit eigenem Preis haben keine. Seitenleiste und Web-App zeigen auch 7 und 90 Tage.');
   sh.getRange('L5').setNote('Leer: Die Veränderung gilt für die ganzen ' + VIEW_CHANGE_DAYS + ' Tage. Sonst steht hier, seit wann sich das Tool den Preis der Karte merkt.');
   sh.getRange('A6:' + lastL).setVerticalAlignment('middle');

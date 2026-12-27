@@ -7,6 +7,11 @@ Eine neue Version eintragen (Ablauf in [docs/RELEASE.md](docs/RELEASE.md)):
 - Oben einen Abschnitt `## [1.2.0]` anlegen, ohne Datum. Das Datum trägt `tools/release.js` beim Release ein.
 - Je Neuerung ein kurzer Stichpunkt (höchstens 70 Zeichen, kein ganzer Satz), aus Sicht der Nutzer, als einfacher Text ohne Markdown (die Tabellen zeigen ihn so, wie er hier steht) und ohne Punkt am Ende. Details gehören in die Anleitung, nicht hierher.
 
+## [1.3.6] – 2026-12-27
+
+- Preis ist der 30-Tage-Schnitt von Cardmarket statt des Trends
+- Preisänderung 7/30/90 Tage: erst nach so vielen Tagen vergleichbar
+
 ## [1.3.5] – 2026-12-25
 
 - Kartenscanner hängt nicht mehr nach der Wahl einer anderen Tabelle

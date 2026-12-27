@@ -129,15 +129,15 @@ Das Blatt Sammlung ist eine reine Formelansicht auf das Datenblatt: oben Steuerf
 
 ## Preise und Wertverlauf
 
-Der Preis ist der Cardmarket-Trend in Euro aus `pricing.cardmarket`, den tcgdex mit jeder Karte liefert und täglich aktualisiert (https://tcgdex.dev/markets-prices). Ein nächtlicher Lauf aktualisiert alle Einträge und schreibt eine Verlaufszeile.
+Der Preis ist seit 1.3.6 der 30-Tage-Schnitt von Cardmarket in Euro aus `pricing.cardmarket` (#98, vorher der Trend; fehlt der Schnitt, zählt weiter der Trend), den tcgdex mit jeder Karte liefert und täglich aktualisiert (https://tcgdex.dev/markets-prices). Ein nächtlicher Lauf aktualisiert alle Einträge und schreibt eine Verlaufszeile.
 
 | Variante | Preisfeld |
 | --- | --- |
-| normal | `trend` |
-| holo (Holo-Rare) | `trend` |
-| reverse | `trend-holo` |
-| firstEdition | `trend`, mit Hinweis, dass es kein eigener 1.-Edition-Preis ist |
-| cosmic (Cosmic Holo) | `trend-holo`, sonst `trend`, mit Hinweis, dass es kein eigener Cosmic-Holo-Preis ist |
+| normal | `avg30`, sonst `trend` |
+| holo (Holo-Rare) | `avg30`, sonst `trend` |
+| reverse | `avg30-holo`, sonst `trend-holo` |
+| firstEdition | `avg30`, sonst `trend`, mit Hinweis, dass es kein eigener 1.-Edition-Preis ist |
+| cosmic (Cosmic Holo) | Holo-Preis wie reverse, sonst der normale, mit Hinweis, dass es kein eigener Cosmic-Holo-Preis ist |
 
 - Fehlt `pricing` oder das Feld, bleibt der Preis leer, der Wert zählt als 0 und die Ansicht zeigt „kein Preis".
 - Zeitplan: Zeit-Trigger täglich zwischen 3 und 4 Uhr, dazu der Menüpunkt Preise jetzt aktualisieren.

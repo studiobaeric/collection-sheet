@@ -1,6 +1,6 @@
 # collection-sheet
 
-Ein Google-Sheets-Tool für Pokémon-Kartensammlungen. Karten werden über die [tcgdex-API](https://tcgdex.dev) gesucht und mit Bild, Set und Cardmarket-Trendpreis in einer durchsuchbaren Sammlung gespeichert. Eine Seitenleiste und eine Web-App fürs Handy fügen Karten hinzu, zählen sie hoch und runter und importieren bestehende Listen. Die Sammlung lässt sich nach Name, Nummer oder Künstler durchsuchen und zeigt, wie sich der Preis jeder Karte entwickelt. Ein Pokédex-Blatt zeigt, welche Pokémon schon in der Sammlung sind, auf Wunsch auch mit Mega-, Regional- und weiteren Formen. Ganz vorne fasst ein Dashboard die wichtigsten Zahlen zusammen und hat Knöpfe für die Funktionen des Menüs.
+Ein Google-Sheets-Tool für Pokémon-Kartensammlungen. Karten werden über die [tcgdex-API](https://tcgdex.dev) gesucht und mit Bild, Set und Cardmarket-Preis (30-Tage-Schnitt) in einer durchsuchbaren Sammlung gespeichert. Eine Seitenleiste und eine Web-App fürs Handy fügen Karten hinzu, zählen sie hoch und runter und importieren bestehende Listen. Die Sammlung lässt sich nach Name, Nummer oder Künstler durchsuchen und zeigt, wie sich der Preis jeder Karte entwickelt. Ein Pokédex-Blatt zeigt, welche Pokémon schon in der Sammlung sind, auf Wunsch auch mit Mega-, Regional- und weiteren Formen. Ganz vorne fasst ein Dashboard die wichtigsten Zahlen zusammen und hat Knöpfe für die Funktionen des Menüs.
 
 Nicht verbunden mit Nintendo, Creatures, Game Freak oder The Pokémon Company. Kartenbilder und -daten kommen von tcgdex.
 
@@ -40,7 +40,7 @@ Wie lange etwas gedauert hat, siehst du unter **Erweiterungen > Apps Script > Au
 
 Das Suchfeld der Sammlung (im Blatt wie in Seitenleiste und Web-App) findet Karten über Name, Nummer, Sonderversion oder Künstler: „Arita“ zeigt alle Karten von Mitsuhiro Arita, „Arita 025“ nur die mit Nummer 025. Seitenleiste und Web-App zeigen den Künstler in der Karteninfo, sobald du eine Karte aufklappst.
 
-Der nächtliche Preislauf merkt sich den Cardmarket-Trendpreis jeder Karte (je Variante) im versteckten Blatt „Kartenverlauf“, immer wenn er sich ändert. Daraus zeigt die Sammlung (Blatt, Seitenleiste und Web-App), wie sich der Preis einer Karte in den letzten 30 Tagen verändert hat, in Euro und Prozent, grün bei Plus und rot bei Minus. Solange es den Verlauf einer Karte noch nicht so lange gibt, zählt er ab ihrem ersten Tag, und das Datum steht dabei („seit 23.10.“).
+Der nächtliche Preislauf merkt sich den Cardmarket-Preis jeder Karte (seit 1.3.6 den 30-Tage-Schnitt, vorher den Trend) (je Variante) im versteckten Blatt „Kartenverlauf“, immer wenn er sich ändert. Daraus zeigt die Sammlung (Blatt, Seitenleiste und Web-App), wie sich der Preis einer Karte in den letzten 30 Tagen verändert hat, in Euro und Prozent, grün bei Plus und rot bei Minus. Solange es den Verlauf einer Karte noch nicht so lange gibt, zählt er ab ihrem ersten Tag, und das Datum steht dabei („seit 23.10.“).
 
 Die Veränderung gilt für den Preis einer Karte, nicht mal Anzahl. Karten mit eigenem Preis bekommen keine Veränderung, weil ihr Wert nicht Cardmarket folgt; der Preislauf ruft sie trotzdem ab, damit ihr Verlauf weiterläuft.
 
