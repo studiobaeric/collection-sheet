@@ -688,11 +688,11 @@ class Scanner:
                 n = int(ch['wahl'])
                 if not 0 <= n < len(card['kandidaten']):
                     raise Fehler('Diesen Treffer gibt es nicht.')
-                card.update(wahl=n, eigene=None, unsicher=False)
+                card.update(wahl=n, eigene=None, unsicher=False, nummerEingabe='')  # eine alte Eingabe passt nicht mehr
             if ch.get('eigene'):
                 e = ch['eigene']
                 card.update(eigene={k: str(e.get(k) or '') for k in ('id', 'name', 'localId', 'setId', 'setName', 'image')},
-                            unsicher=False)
+                            unsicher=False, nummerEingabe='')
                 num = vision.parse_number(card.get('nummer'))  # wie bei den Treffern: passt die gelesene Nummer? (Raster, #100)
                 card['eigene']['numberMatch'] = bool(num) and vision.num_match(card['eigene']['localId'], num['num'])
                 if not card['eigene']['id']:
