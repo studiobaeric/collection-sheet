@@ -90,10 +90,10 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .cell::after { content: ''; position: absolute; inset: 0; border-radius: 7px; pointer-events: none; }
 .cell.gut::after { box-shadow: 0 0 0 3px var(--ok) inset; }
 .cell.unsure::after { box-shadow: 0 0 0 3px var(--warn) inset; }
-/* Nummer im Raster: grün umrandet = gelesen und passt, orange = nicht gelesen, rot = andere Nummer gelesen */
-.cap .num { border: 2px solid transparent; border-radius: 5px; padding: 0 3px; }
-.cap .num.passt { border-color: var(--ok); }
-.cap .num.leer { border-color: var(--warn); }
+/* Nummer im Raster: grüner Hintergrund = gelesen und passt, orange = nicht gelesen, rote Schrift = andere Nummer gelesen */
+.cap .num { border-radius: 5px; padding: 0 4px; }
+.cap .num.passt { background: var(--ok); color: #fff; }
+.cap .num.leer { background: var(--warn); color: var(--fg); }
 .cap .num.falsch { color: var(--err); font-weight: 700; }
 .cell.weg img.card { opacity: .25; filter: grayscale(1); }
 .cell img.card { width: 100%; aspect-ratio: 245 / 342; object-fit: cover; display: block; }
