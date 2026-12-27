@@ -60,7 +60,7 @@ const SHEETS = {
 const DATA_HEADERS = [
   'Schlüssel', 'Karten-ID', 'Set-ID', 'Setname', 'Set-Erscheinungsdatum', 'Nummer',
   'Nummer normalisiert', 'Setgröße', 'Name', 'Name englisch', 'Quelle', 'Variante',
-  'Zustand', 'Anzahl', 'Trendpreis (EUR)', 'Preisstand', 'Bild-URL', 'Seltenheit',
+  'Zustand', 'Anzahl', 'Preis 30 Tage (EUR)', 'Preisstand', 'Bild-URL', 'Seltenheit',
   'Kartentyp', 'Illustrator', 'Hinzugefügt am', 'Zuletzt geändert', 'Nummer sortierbar',
   'Eintrag-ID', 'Sprache', 'Sonderversion', 'Eigener Preis (EUR)', 'Eigener Preis Stand',
   'Herkunft', 'Quellzeile'

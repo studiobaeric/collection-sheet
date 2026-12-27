@@ -75,7 +75,7 @@ Jede Zeile im Blatt Daten ist ein Eintrag aus Karte, Variante und Zustand, ident
 | Variante | `normal`, `holo`, `reverse`, `firstEdition` oder `cosmic` |
 | Zustand | Leer (unbekannt) oder MT, NM, EX, GD, LP, PL, PO wie bei Cardmarket |
 | Anzahl | Ganze Zahl ab 0 |
-| Trendpreis (EUR) | Cardmarket Trend passend zur Variante |
+| Preis 30 Tage (EUR) | Cardmarket-Preis passend zur Variante: der 30-Tage-Schnitt, ohne ihn der Trend (bis 1.3.5 hieß die Spalte „Trendpreis (EUR)“) |
 | Preisstand | `pricing.cardmarket.updated` |
 | Bild-URL | Basis aus `image`, Qualität und Endung hängt die Oberfläche an |
 | Seltenheit | `rarity` |

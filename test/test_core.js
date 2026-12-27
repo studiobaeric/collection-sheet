@@ -75,6 +75,9 @@ t.section('Datenblatt prüfen (Format vor 1.0 wird seit 1.2.3 nicht mehr umgeste
 
   const env2 = fresh();
   env2.ctx.ensureSchema_();
+  // ImportUi.html hält eine Kopie der festen Spalten: beide Listen müssen gleich sein
+  const imp = /var impFixedHeaders = (\[[\s\S]*?\]);/.exec(require('fs').readFileSync(require('path').join(__dirname, '..', 'src', 'ImportUi.html'), 'utf8'));
+  eq('ImportUi: feste Spalten wie DATA_HEADERS', imp && require('vm').runInNewContext(imp[1]), env2.run('DATA_HEADERS'));
   ok('missing Daten created with v2 headers', env2.sheet('Daten') && env2.values('Daten')[0][29] === 'Quellzeile' && env2.setting('SCHEMA_VERSION') === '2');
   ok('Gruppen exists after migrate', !!env2.sheet('Gruppen'));
 }

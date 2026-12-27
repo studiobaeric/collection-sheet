@@ -304,6 +304,8 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
   old.uiCall('addCard', { id: 'base1-4', lang: 'de', variant: 'base', condition: 'LP', qty: 1 });
   old.ctx.settingSet_('WEBAPP_URL', 'https://script.google.com/macros/s/ALT/exec');
   old.sheet('Sammlung').getRange('B4').setValue('Glurak');
+  old.sheet('Daten').getRange(1, 15, 1, 1).setValues([['Trendpreis (EUR)']]); // Kopfzeile bis 1.3.5
+  const oldPrices = old.data().map(d => d.price);
   const { tpl, dir } = addTemplate(old, W, '1.1.0');
   tpl.ctx.settingSet_('PRERELEASES', '1'); // die Vorlage hat Vorabversionen an, die alte Tabelle nicht
   t.ok('Vorlage: Version 1.1.0, ohne Karten, mit Liste ihrer Blätter', settingOf(tpl.ss, 'CODE_VERSION') === '1.1.0' && tpl.data().length === 0 &&
@@ -349,6 +351,9 @@ t.section('Neue Version holen: Kopie der Vorlage, Übernahme, alte Tabelle');
     neu.groups().length === 2, neu.groups().length);
   t.ok('neu: Daten, Suchfeld, keine ausstehende Übernahme mehr', neu.data().length === 2 && neu.sheet('Sammlung').getRange('B4').getValue() === 'Glurak' &&
     neu.uiCall('getUpdateInfo', false).pendingTake === '' && neu.setting('TAKEN_FROM') === old.ss.getUrl() && neu.setting('TAKE_RUN') === '');
+  t.ok('neu: alte Kopfzeile „Trendpreis (EUR)“ heißt jetzt „Preis 30 Tage (EUR)“, die Preise bleiben (#98)',
+    old.values('Daten')[0][14] === 'Trendpreis (EUR)' && neu.values('Daten')[0][14] === 'Preis 30 Tage (EUR)' &&
+    J(neu.data().map(d => d.price)) === J(oldPrices) && oldPrices.some(Number), [old.values('Daten')[0][14], neu.values('Daten')[0][14], neu.data().map(d => d.price), oldPrices]);
   t.ok('neu: Vorabversionen wie in der alten Tabelle (aus)', neu.setting('PRERELEASES') === '');
   const pc = neu.permCreates;
   t.ok('neu: Freigaben der alten ohne E-Mail übernommen, Besitzer nicht doppelt', pc.length === 2 && pc.every(x => x.id === neu.ss.id) &&
