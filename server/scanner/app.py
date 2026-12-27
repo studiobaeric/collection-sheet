@@ -693,6 +693,8 @@ class Scanner:
                 e = ch['eigene']
                 card.update(eigene={k: str(e.get(k) or '') for k in ('id', 'name', 'localId', 'setId', 'setName', 'image')},
                             unsicher=False)
+                num = vision.parse_number(card.get('nummer'))  # wie bei den Treffern: passt die gelesene Nummer? (Raster, #100)
+                card['eigene']['numberMatch'] = bool(num) and vision.num_match(card['eigene']['localId'], num['num'])
                 if not card['eigene']['id']:
                     raise Fehler('Diese Karte hat keine tcgdex-ID.')
             if 'nummer' in ch:

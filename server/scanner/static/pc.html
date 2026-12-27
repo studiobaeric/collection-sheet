@@ -86,10 +86,15 @@ header button { background: rgba(255,255,255,.12); color: #fff; border-color: tr
 .cell { position: relative; border-radius: 10px; background: #e9ebee; min-height: 120px; border: 3px solid transparent; cursor: pointer; overflow: hidden; }
 .cell.empty { cursor: default; background: repeating-linear-gradient(45deg, #eceef1, #eceef1 8px, #e4e7ea 8px, #e4e7ea 16px); }
 .cell.sel { border-color: var(--acc2); }
-/* Rahmen über dem Kartenbild (ein inset-Schatten der Zelle läge darunter): grün = gelesene Nummer passt, orange geht vor */
+/* Rahmen über dem Kartenbild (ein inset-Schatten der Zelle läge darunter): nur nach der Ähnlichkeit (#100) */
 .cell::after { content: ''; position: absolute; inset: 0; border-radius: 7px; pointer-events: none; }
-.cell.nr::after { box-shadow: 0 0 0 3px var(--ok) inset; }
-.cell.unsure::after, .cell.moved::after { box-shadow: 0 0 0 3px var(--warn) inset; }
+.cell.gut::after { box-shadow: 0 0 0 3px var(--ok) inset; }
+.cell.unsure::after { box-shadow: 0 0 0 3px var(--warn) inset; }
+/* Nummer im Raster: grün umrandet = gelesen und passt, orange = nicht gelesen, rot = andere Nummer gelesen */
+.cap .num { border: 2px solid transparent; border-radius: 5px; padding: 0 3px; }
+.cap .num.ok { border-color: var(--ok); }
+.cap .num.leer { border-color: var(--warn); }
+.cap .num.falsch { color: #d32f2f; font-weight: 700; }
 .cell.weg img.card { opacity: .25; filter: grayscale(1); }
 .cell img.card { width: 100%; aspect-ratio: 245 / 342; object-fit: cover; display: block; }
 .cell .no { position: absolute; left: 4px; top: 4px; background: rgba(0,0,0,.7); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 12px; font-weight: 700; }
@@ -295,6 +300,8 @@ function imgFail(img) {
   img.setAttribute('data-next', '');
   img.src = next || PLACEHOLDER;
 }
+
+const UNSURE_SCORE = 0.75;  // wie in app.py: darunter ist ein Treffer unsicher
 
 function numText(c) { return c ? c.localId + (c.official || c.setSize ? '/' + (c.official || c.setSize) : '') : ''; }
 
@@ -662,13 +669,17 @@ function renderPage() {
   // Karten ins andere Fach ziehen, auf eine Karte gezogen tauschen die beiden
   const drop = (c) => (ed ? ' ondragover="dragOver(event)" ondragleave="this.classList.remove(\'over\')" ondrop="dropCard(event,' + c + ')"' : '');
   const cell = (i, c) => {
-    const k = p.karten[i], g = k.gewaehlt, moved = k.verschoben && !k.verschoben.nein;
-    const nr = g && g.numberMatch && !k.weg && !k.unsicher && !moved;  // grün: gelesene Nummer passt (orange geht vor)
-    return '<div class="cell' + (i === S.card ? ' sel' : '') + (k.unsicher && !k.weg ? ' unsure' : '') + (moved ? ' moved' : '') + (nr ? ' nr' : '') +
-      (k.weg ? ' weg' : '') + '"' + (nr ? ' title="Gelesene Nummer passt"' : '') + ' onclick="pick(' + i + ')"' +
+    const k = p.karten[i], g = k.gewaehlt;
+    // Rahmen nur nach der Ähnlichkeit; selbst gewählt (ohne Wert) gilt als sicher
+    const frame = k.weg ? '' : !g || (g.score != null && g.score < UNSURE_SCORE) ? ' unsure' : ' gut';
+    const read = k.nummerEingabe || readNum(k.nummer);
+    const num = !g ? '' : g.numberMatch ? 'ok' : read ? 'falsch' : 'leer';
+    const numTip = num === 'ok' ? 'Gelesene Nummer passt' : num === 'leer' ? 'Keine Nummer gelesen' : 'Gelesen: ' + read;
+    return '<div class="cell' + (i === S.card ? ' sel' : '') + frame + (k.weg ? ' weg' : '') + '"' +
+      (g && g.score != null ? ' title="Ähnlichkeit ' + Math.round(g.score * 100) + ' %"' : '') + ' onclick="pick(' + i + ')"' +
       (ed ? ' draggable="true" ondragstart="dragCard(event,' + i + ')" ondragend="dragEnd()"' : '') + drop(c) + '>' +
       cardImg(g, k.sprache) + '<span class="no">' + (i + 1) + '</span>' + infoTag(k) + '<div class="cap"><b>' + esc(g ? g.name : 'keine Karte') + '</b>' +
-      [g ? setSym(g) + ' ' + esc(numText(g)) : '', k.sprache === 'DE' ? '' : esc(k.sprache), k.variante !== 'base' ? esc(label(VARIANTS, k.variante)) : '',
+      [g ? setSym(g) + ' <span class="num ' + num + '" title="' + esc(numTip) + '">' + esc(numText(g)) + '</span>' : '', k.sprache === 'DE' ? '' : esc(k.sprache), k.variante !== 'base' ? esc(label(VARIANTS, k.variante)) : '',
         k.zustand ? esc(k.zustand) : '', k.verschoben && k.verschoben.nein ? 'weiteres Exemplar' : ''].filter(Boolean).join(' · ') + '</div>' +
       (ed ? '<div class="hov"><button title="Andere Treffer" onclick="event.stopPropagation();pick(' + i + ',\'treffer\')">Treffer</button>' +
         '<button onclick="event.stopPropagation();pick(' + i + ');setWeg(' + !k.weg + ')">' + (k.weg ? 'Doch rein' : 'Weglassen') + '</button>' +
