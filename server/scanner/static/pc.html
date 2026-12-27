@@ -673,7 +673,7 @@ function renderPage() {
     // Rahmen nur nach der Ähnlichkeit; selbst gewählt (ohne Wert) gilt als sicher
     const frame = k.weg ? '' : !g || (g.score != null && g.score < UNSURE_SCORE) ? ' unsure' : ' gut';
     const read = k.nummerEingabe || readNum(k.nummer);
-    const num = !g ? '' : g.numberMatch ? 'passt' : read ? 'falsch' : 'leer';
+    const num = !g ? '' : g.numberMatch || k.nummerEingabe ? 'passt' : read ? 'falsch' : 'leer';  // eingetippt: der Treffer hat diese Nummer
     const numTip = num === 'passt' ? 'Gelesene Nummer passt' : num === 'leer' ? 'Keine Nummer gelesen' : 'Gelesen: ' + read;
     return '<div class="cell' + (i === S.card ? ' sel' : '') + frame + (k.weg ? ' weg' : '') + '"' +
       (g && g.score != null ? ' title="Ähnlichkeit ' + Math.round(g.score * 100) + ' %"' : '') + ' onclick="pick(' + i + ')"' +
@@ -1021,7 +1021,7 @@ function renderCard() {
   const sel = (name, key, list, v) => '<label><span>' + name + '</span><select onchange="change({' + key + ':this.value})">' + options(list, v) + '</select></label>';
   const info = '<div class="info">' + (g ? '<div>' + setSym(g) + ' ' + esc(numText(g)) + (g.score != null ? ' · <span class="nw">Ähnlichkeit ' + Math.round(g.score * 100) + ' %</span>' :
     ' · selbst gewählt') + '</div>' : '') + '<div class="hint" title="' + esc(k.nummer || '') + '">Gelesen: ' + esc(k.nummerEingabe || readNum(k.nummer) || '–') +
-    (g && g.numberMatch ? ' (passt)' : '') + '</div>' + (k.nah ? '<div class="hint">aus der Nahaufnahme</div>' : '') +
+    (g && (g.numberMatch || k.nummerEingabe) ? ' (passt)' : '') + '</div>' + (k.nah ? '<div class="hint">aus der Nahaufnahme</div>' : '') +
     (k.nahLaeuft ? '<div class="hint">Nahaufnahme wird erkannt …</div>' : '') + exemplarHtml(k, ed) +
     (ed ? '<div class="fields">' + sel('Variante', 'variante', VARIANTS, k.variante) + sel('Zustand', 'zustand', CONDS, k.zustand) +
       sel('Sprache', 'sprache', LANGS, k.sprache) + '</div>' : '') + '</div>';

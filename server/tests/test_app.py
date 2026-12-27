@@ -562,6 +562,26 @@ def test_search_hits_get_the_similarity_of_the_card(setup):
     assert s.similar(p, 0, ['sv1-7']) == {'werte': {'sv1-7': 0.5}}   # neu erkannt: wieder mit Vektor
 
 
+def test_own_card_and_typed_number_say_whether_the_number_fits(setup):
+    """Raster (#100): eine selbst gesuchte Karte vergleicht ihre Nummer mit der gelesenen; eine neue Wahl löscht die eingetippte"""
+    s, sheet, rec = setup
+    lauf = s.new_lauf('neu', name='N')['id']
+    (p,) = shoot(s, rec, lauf, [136])                       # gelesen: 136/198
+    karte = lambda: s.page_detail(p)['karten'][0]
+    own = lambda nr: s.change_card(p, 0, {'eigene': {'id': 'xy-' + nr, 'name': 'Karte', 'localId': nr}})
+    own('136')
+    assert karte()['gewaehlt']['numberMatch'] is True
+    own('137')
+    assert karte()['gewaehlt']['numberMatch'] is False
+    s.change_card(p, 0, {'nummer': '136'})
+    assert karte()['nummerEingabe'] == '136' and karte()['gewaehlt']['id'] == 'sv1-136'
+    s.change_card(p, 0, {'wahl': 1})
+    assert karte()['nummerEingabe'] == ''
+    s.change_card(p, 0, {'nummer': '136'})
+    own('137')
+    assert karte()['nummerEingabe'] == ''
+
+
 def test_cards_move_in_the_grid(setup):
     s, sheet, rec = setup
     lauf = s.new_lauf('neu', name='G')['id']
